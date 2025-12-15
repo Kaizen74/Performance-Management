@@ -753,98 +753,106 @@ class GoalsTableProcessor:
     ) -> Optional[str]:
         """
         Infer seniority level using three categories:
-        - 'individual contributor': No managerial element in title, or entry-level grades
-        - 'team leader': Has managerial element (manager, supervisor, team lead, etc.)
-        - 'senior management': Senior managerial roles with direct reports who are team leaders
+        - 'individual contributor': Entry-level with no managerial responsibility
+        - 'team leader': Managerial roles with direct reports
+        - 'senior management': Executive/senior leadership roles
 
         Priority: Grade Group > Pay Scale > Job Title
-        Grade Group hierarchy: SVP > VP > AVP > Senior Manager > Manager > entry level
-        Pay Scale hierarchy: SVP > G7...G1 > A3...A1 (entry)
+
+        Grade Group mapping:
+        - Senior Management: CEO, SVP, Global Head
+        - Team Leader: AVP, SM (Senior Manager), MGR (Manager)
+        - Individual Contributor: Associate
+
+        Pay Scale (Salary Group) mapping:
+        - Senior Management: CEO, SVP, G6, G7
+        - Team Leader: G1-G5
+        - Individual Contributor: A1-A3
         """
+        import re
 
         # FIRST: Check Grade Group (Subject Grade Group) - most explicit seniority indicator
+        # NOTE: VP is NOT in Grade Group list - VP seniority is determined by Pay Scale (G6/G7 = Sr Mgmt, G1-G5 = Team Leader)
         if grade_group:
             grade_lower = grade_group.lower().strip()
+            # Remove parenthetical codes like "(VP)" from "VP (VP)"
+            grade_base = grade_lower.split('(')[0].strip()
 
-            # Senior Management grades
-            if grade_lower in ['svp', 'vp', 'avp'] or 'senior vice' in grade_lower or 'vice president' in grade_lower:
+            # Senior Management grades: CEO, SVP, Global Head
+            if grade_base in ['ceo', 'svp', 'global head'] or 'ceo' in grade_lower or 'svp' in grade_lower or 'global head' in grade_lower:
                 return 'senior management'
 
-            # Team Leader grades
-            if grade_lower in ['senior manager', 'manager'] or 'manager' in grade_lower:
+            # Team Leader grades: AVP, SM (Senior Manager), MGR (Manager)
+            # NOTE: VP is NOT included here - VP seniority is determined by payscale
+            if grade_base in ['avp', 'sm', 'mgr', 'senior manager', 'manager']:
+                return 'team leader'
+            # Check for AVP, SM, MGR patterns in full grade string
+            if any(x in grade_lower for x in ['avp', 'senior manager', 'mgr']):
+                return 'team leader'
+            # Check for 'manager' but exclude 'senior manager' (already checked) and ensure not matching partial words
+            if 'manager' in grade_lower and 'senior manager' not in grade_lower:
                 return 'team leader'
 
-            # Individual Contributor / Entry grades
-            if grade_lower in ['as', 'associate', 'entry'] or 'associate' in grade_lower:
+            # Individual Contributor grades: Associate
+            if grade_base in ['as', 'associate'] or 'associate' in grade_lower:
+                return 'individual contributor'
+            # Check for 'as' as standalone (not part of another word)
+            if grade_base == 'as' or ' as' in grade_lower or grade_lower.endswith(' as'):
                 return 'individual contributor'
 
-        # SECOND: Check Pay Scale (Subject Payscale Group)
+        # SECOND: Check Pay Scale (Subject Payscale Group / Salary Group)
         if payscale:
             pay_lower = payscale.lower().strip()
 
-            # Senior Management pay scales (SVP)
-            if pay_lower == 'svp' or 'svp' in pay_lower:
+            # Senior Management pay scales: CEO, SVP, G6, G7
+            if 'ceo' in pay_lower or 'svp' in pay_lower:
                 return 'senior management'
 
-            # G-band grades (higher numbers are more senior)
-            # G7-G5: Senior Management, G4-G3: Team Leader, G2-G1: Senior IC
-            import re
-            g_match = re.match(r'g(\d+)', pay_lower)
+            # G-band grades
+            g_match = re.search(r'g(\d+)', pay_lower)
             if g_match:
                 g_level = int(g_match.group(1))
-                if g_level >= 5:  # H7, G6, G7
+                if g_level >= 6:  # G6, G7 = Senior Management
                     return 'senior management'
-                elif g_level >= 3:  # G3, G4
+                else:  # G1-G5 = Team Leader
                     return 'team leader'
-                else:  # G1, G2
-                    return 'individual contributor'
 
-            # A-band grades (entry level)
-            a_match = re.match(r'a(\d+)', pay_lower)
+            # A-band grades (A1-A3): Individual Contributor
+            a_match = re.search(r'a(\d+)', pay_lower)
             if a_match:
-                # All A-band are individual contributors (entry level)
                 return 'individual contributor'
 
-        # THIRD: Infer from Job Title
+        # THIRD: Infer from Job Title (fallback)
         if not job_title:
-            # Default to individual contributor if no job title
             return 'individual contributor'
 
         lower = job_title.lower()
 
-        # SENIOR MANAGEMENT indicators - these roles typically have team leaders reporting to them
-        # Order matters - check these FIRST before team leader patterns
+        # SENIOR MANAGEMENT indicators
         senior_management_patterns = [
-            # C-suite
             'ceo', 'cfo', 'cto', 'coo', 'cio', 'cmo', 'chief',
-            # Director level
-            'director',
-            # VP level
-            'svp', 'senior vice president', 'vice president', 'vp ',
-            # AVP level
-            'avp', 'assistant vice president',
-            # Country/Regional/Global leadership
-            'country manager', 'regional manager', 'general manager',
+            'svp', 'senior vice president',
             'global head', 'regional head', 'country head',
-            'head of', 'managing director',
-            # President
-            'president'
+            'managing director', 'president'
         ]
 
         for pattern in senior_management_patterns:
             if pattern in lower:
                 return 'senior management'
 
-        # TEAM LEADER indicators - managerial roles with direct reports
+        # TEAM LEADER indicators: AVP, VP, Director, Manager, etc.
         team_leader_patterns = [
-            'senior manager',  # Senior Manager (check before generic 'manager')
-            'manager',        # Any manager role
-            'supervisor',     # Supervisor roles
-            'team lead',      # Team lead
-            'team leader',    # Team leader
-            'head',           # Head (without country/regional/global prefix - those are caught above)
-            'lead ',          # Lead with space (to avoid "leader" false positive)
-            ' lead',          # Lead at end of title
+            'vice president', 'vp ',
+            'avp', 'assistant vice president',
+            'director',
+            'country manager', 'regional manager', 'general manager',
+            'head of',
+            'senior manager',
+            'manager',
+            'supervisor',
+            'team lead', 'team leader',
+            'head',
+            'lead ', ' lead'
         ]
 
         for pattern in team_leader_patterns:
@@ -852,9 +860,6 @@ class GoalsTableProcessor:
                 return 'team leader'
 
         # INDIVIDUAL CONTRIBUTOR - no managerial element detected
-        # This includes: Engineers, Specialists, Ambassadors, Analysts,
-        # Sales Executives (Executive here is a sales role, not management),
-        # Application Specialists, Field Service Engineers, Associate roles, etc.
         return 'individual contributor'
 
     def _record_to_dict(self, record: EmployeeGoalRecord) -> Dict[str, Any]:
