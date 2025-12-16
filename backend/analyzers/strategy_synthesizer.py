@@ -612,7 +612,15 @@ class MockClaudeClient:
         company_name = self._detect_company_name(text)
 
         # Acme specific values - these are the exact 5 values to look for
+        # Include variations for flexible matching
         known_values = ['safety', 'customer focus', 'respect', 'excellence', 'teamwork']
+        known_value_variations = {
+            'safety': ['safety', 'safe'],
+            'customer focus': ['customer focus', 'customer-focus', 'customer focused', 'customer centric'],
+            'respect': ['respect', 'respectful'],
+            'excellence': ['excellence', 'excellent'],
+            'teamwork': ['teamwork', 'team work', 'collaboration', 'team spirit']
+        }
 
         # Common corporate values - expanded list
         common_values = [
@@ -630,6 +638,15 @@ class MockClaudeClient:
             'humility', 'service', 'community', 'wellness', 'balance'
         ]
 
+        def find_known_value_in_text(text_to_check: str) -> Optional[str]:
+            """Check if text contains any Acme value and return the canonical name."""
+            text_lower = text_to_check.lower()
+            for canonical, variations in known_value_variations.items():
+                for var in variations:
+                    if var in text_lower:
+                        return canonical
+            return None
+
         # First, specifically look for "company values" or similar company-specific section
         for i, line in enumerate(lines):
             line_clean = line.strip()
@@ -642,23 +659,25 @@ class MockClaudeClient:
                ('our values' in line_lower and 'acme' in text_lower[:text_lower.find(line_lower) + 100] if line_lower in text_lower else False):
 
                 # Look for the 5 Acme values in the next several lines
-                found_known_values = []
-                for j in range(i, min(i + 25, len(lines))):
-                    check_line = lines[j].strip().lower()
+                found_known_values = set()
+                for j in range(i, min(i + 30, len(lines))):
+                    check_line = lines[j].strip()
                     # Clean the line of bullet points and numbering
                     check_line_clean = re.sub(r'^[\s\-•*\d.○◯●►▪→]+', '', check_line).strip()
-                    for known_val in known_values:
-                        if known_val in check_line_clean and known_val.title() not in found_known_values:
-                            found_known_values.append(known_val.title())
 
-                # If we found at least 3 of the 5 Acme values, use them
-                if len(found_known_values) >= 3:
+                    # Check for each Acme value using variations
+                    found_val = find_known_value_in_text(check_line_clean)
+                    if found_val:
+                        found_known_values.add(found_val)
+
+                # If we found at least 2 of the 5 Acme values, use them (lowered threshold)
+                if len(found_known_values) >= 2:
                     # Return in the correct order
                     ordered_values = []
                     for sv in known_values:
-                        if sv.title() in found_known_values:
+                        if sv in found_known_values:
                             ordered_values.append(sv.title())
-                    return ordered_values if ordered_values else found_known_values
+                    return ordered_values
 
         # Look for explicit values/culture section - expanded to include culture-related headers
         in_values_section = False
@@ -745,6 +764,12 @@ class MockClaudeClient:
                 # Check for bullet points, circles, numbers, or plain text values
                 clean_line = re.sub(r'^[\s\-•*\d.○◯●►▪→]+', '', line_clean).strip()
 
+                # FIRST: Check if this line contains a Acme value (using flexible matching)
+                known_val_found = find_known_value_in_text(clean_line)
+                if known_val_found and known_val_found.title() not in values:
+                    values.append(known_val_found.title())
+                    continue  # Move to next line after finding a Acme value
+
                 # Remove explanatory text after value name (after colon, dash, etc.)
                 value_name = clean_line
                 if ':' in clean_line:
@@ -818,13 +843,18 @@ class MockClaudeClient:
         if values:
             return values[:10]
 
-        # Fallback: Look for Acme values anywhere in document
-        found_known = []
-        for known_val in known_values:
-            if known_val in text_lower:
-                found_known.append(known_val.title())
-        if len(found_known) >= 3:
-            return found_known
+        # Fallback: Look for Acme values anywhere in document using flexible matching
+        found_known = set()
+        for canonical, variations in known_value_variations.items():
+            for var in variations:
+                if var in text_lower:
+                    found_known.add(canonical)
+                    break  # Found this value, move to next
+        # Return if we found at least 2 Acme values (lowered from 3)
+        if len(found_known) >= 2:
+            # Return in the correct order
+            ordered_known = [sv.title() for sv in known_values if sv in found_known]
+            return ordered_known
 
         # Second fallback: Look for common values mentioned near value/culture keywords
         for value in common_values:
