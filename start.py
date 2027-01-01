@@ -36,7 +36,9 @@ def parts(folder: Path) -> Path:
     if (place / 'ready').exists() and python.exists():
         return python
 
-    print('Setting up SGAA for the first time. This downloads about 130 MB and takes a few minutes.')
+    doing = ('Updating SGAA. Your saved work stays.' if any(folder.glob('parts-*'))
+             else 'Setting up SGAA for the first time.')
+    print(f'{doing} This downloads about 130 MB and takes a few minutes.')
     shutil.rmtree(place, ignore_errors=True)  # a setup that was cut short
     venv.create(place, with_pip=True)
     done = subprocess.run([str(python), '-m', 'pip', 'install', '--disable-pip-version-check', '--only-binary=:all:',
