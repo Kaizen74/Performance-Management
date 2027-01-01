@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useAnalysis, GoalAnalysis } from '../../contexts/AnalysisContext';
+import { plural } from '../../lib/scoring';
 
 interface PortfolioRankingProps {
   documents: GoalAnalysis[];
   onSelectDocument: (docId: string) => void;
 }
 
-type SortKey = 'alignmentScore' | 'impactScore' | 'composite';
+type SortKey = 'alignmentScore' | 'qualityScore' | 'composite';
 
 export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRankingProps) {
   const { calculateTier } = useAnalysis();
@@ -14,11 +15,11 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
 
   const sortedDocuments = [...documents].sort((a, b) => {
     if (sortBy === 'composite') {
-      const compA = (a.overallAlignmentScore * 0.6) + (a.overallImpactScore * 0.4);
-      const compB = (b.overallAlignmentScore * 0.6) + (b.overallImpactScore * 0.4);
+      const compA = (a.overallAlignmentScore * 0.6) + (a.overallQualityScore * 0.4);
+      const compB = (b.overallAlignmentScore * 0.6) + (b.overallQualityScore * 0.4);
       return compB - compA;
     }
-    const key = sortBy === 'alignmentScore' ? 'overallAlignmentScore' : 'overallImpactScore';
+    const key = sortBy === 'alignmentScore' ? 'overallAlignmentScore' : 'overallQualityScore';
     return b[key] - a[key];
   });
 
@@ -26,7 +27,7 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
     <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold text-slate-900">
-          Document Rankings
+          Employees
         </h3>
         <div className="flex items-center space-x-2">
           <span className="text-sm text-slate-500">Sort by:</span>
@@ -36,7 +37,7 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
             className="text-sm border border-slate-300 rounded px-2 py-1"
           >
             <option value="alignmentScore">Alignment</option>
-            <option value="impactScore">Impact</option>
+            <option value="qualityScore">Goal quality</option>
             <option value="composite">Composite</option>
           </select>
         </div>
@@ -44,7 +45,7 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
 
       <div className="space-y-3">
         {sortedDocuments.map((doc, index) => {
-          const tier = calculateTier(doc.overallAlignmentScore, doc.overallImpactScore);
+          const tier = calculateTier(doc.overallAlignmentScore, doc.overallQualityScore);
           const jobTitle = doc.employeeContext?.jobTitle;
           const department = doc.employeeContext?.department;
           const seniority = doc.employeeContext?.seniorityLevel;
@@ -53,14 +54,14 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
             <div
               key={doc.documentId}
               data-testid="ranked-document"
-              data-impact-rank={sortBy === 'impactScore' ? index + 1 : undefined}
+              data-quality-rank={sortBy === 'qualityScore' ? index + 1 : undefined}
               onClick={() => onSelectDocument(doc.documentId)}
-              className="flex items-center justify-between p-4 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors"
+              className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-3 p-4 bg-slate-50 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors"
             >
-              <div className="flex items-center space-x-4">
+              <div className="flex items-center space-x-4 min-w-0 sm:flex-1">
                 <div
                   className={`
-                    w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold
+                    w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-bold
                     ${index < 3 ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-600'}
                   `}
                 >
@@ -78,12 +79,15 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
                     {department && seniority && <span> · </span>}
                     {seniority && <span className="capitalize">{seniority}</span>}
                     {(department || seniority) && <span> · </span>}
-                    <span>{doc.goals.length} goals</span>
+                    <span>
+                      {plural(doc.goals.length, 'goal')}
+                      {doc.unassessedGoals > 0 && `, ${doc.unassessedGoals} to review by hand`}
+                    </span>
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center space-x-6">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-x-5 gap-y-2 ml-12 sm:ml-auto sm:shrink-0">
                 <div className="text-center">
                   <p className="text-xs text-slate-500">Alignment</p>
                   <p className="text-lg font-bold text-slate-900">
@@ -91,14 +95,14 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
                   </p>
                 </div>
                 <div className="text-center">
-                  <p className="text-xs text-slate-500">Impact</p>
+                  <p className="text-xs text-slate-500">Quality</p>
                   <p className="text-lg font-bold text-slate-900">
-                    {doc.overallImpactScore}
+                    {doc.overallQualityScore}
                   </p>
                 </div>
                 <div
                   className={`
-                    px-3 py-1 rounded-full text-sm font-medium
+                    px-3 py-1 rounded-full text-sm font-medium whitespace-nowrap
                     ${tier.tier === 'high'
                       ? 'bg-teal-100 text-teal-700'
                       : tier.tier === 'moderate'
@@ -117,7 +121,7 @@ export function PortfolioRanking({ documents, onSelectDocument }: PortfolioRanki
 
       {documents.length === 0 && (
         <p className="text-center text-slate-500 py-8">
-          No documents analyzed yet
+          No one to show
         </p>
       )}
     </div>

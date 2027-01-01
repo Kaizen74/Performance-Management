@@ -8,6 +8,7 @@ import { AlignmentDashboard } from './components/AlignmentDashboard';
 import { DocumentScorecard } from './components/DocumentScorecard';
 import { RecommendationsPanel } from './components/RecommendationsPanel';
 import { PortfolioRecommendationsPanel } from './components/PortfolioRecommendationsPanel';
+import { BenchmarkPanel } from './components/BenchmarkPanel';
 import { ExportPanel } from './components/ExportPanel';
 
 function AppContent() {
@@ -74,6 +75,7 @@ function AppContent() {
         {currentStep === 'dashboard' && <AlignmentDashboard />}
         {currentStep === 'documentDetail' && <DocumentScorecard />}
         {currentStep === 'recommendations' && <RecommendationsPanel />}
+        {currentStep === 'benchmark' && <BenchmarkPanel />}
         {currentStep === 'export' && <ExportPanel />}
       </main>
 
@@ -81,7 +83,7 @@ function AppContent() {
       <footer className="border-t border-slate-200 mt-auto">
         <div className="max-w-7xl mx-auto px-4 py-4 sm:px-6 lg:px-8">
           <p className="text-center text-sm text-slate-500">
-            SGAA - Strategic Goal Alignment Analyzer | Powered by Claude AI
+            SGAA. Scores describe how goals are written, not how people perform.
           </p>
         </div>
       </footer>
@@ -93,14 +95,14 @@ function StepIndicator({ currentStep }: { currentStep: string }) {
   // Each displayed step groups one or more AnalysisStep values so the
   // indicator never desyncs from the current step.
   const steps = [
-    { id: 'apiConfig', label: 'API', analysisSteps: ['apiConfig'] },
+    { id: 'apiConfig', label: 'Setup', analysisSteps: ['apiConfig'] },
     { id: 'uploadStrategy', label: 'Strategy', analysisSteps: ['uploadStrategy'] },
     { id: 'uploadGoals', label: 'Goals', analysisSteps: ['uploadGoals'] },
     { id: 'processing', label: 'Analysis', analysisSteps: ['processing', 'framework'] },
     {
       id: 'dashboard',
       label: 'Results',
-      analysisSteps: ['dashboard', 'documentDetail', 'recommendations', 'portfolioRecommendations'],
+      analysisSteps: ['dashboard', 'documentDetail', 'recommendations', 'portfolioRecommendations', 'benchmark'],
     },
     { id: 'export', label: 'Export', analysisSteps: ['export'] },
   ];
@@ -132,7 +134,7 @@ function StepIndicator({ currentStep }: { currentStep: string }) {
                 </span>
               </span>
               <span
-                className={`ml-2 text-sm hidden sm:inline ${
+                className={`ml-2 text-sm hidden lg:inline ${
                   isCurrent ? 'font-semibold text-slate-900' : 'text-slate-600'
                 }`}
               >
@@ -141,7 +143,7 @@ function StepIndicator({ currentStep }: { currentStep: string }) {
               {index < steps.length - 1 && (
                 <span
                   aria-hidden="true"
-                  className={`w-4 sm:w-8 h-0.5 mx-1 sm:mx-2 ${
+                  className={`w-4 lg:w-8 h-0.5 mx-1 lg:mx-2 ${
                     isComplete ? 'bg-brand-primary' : 'bg-slate-200'
                   }`}
                 />

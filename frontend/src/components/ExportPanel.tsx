@@ -217,7 +217,7 @@ export function ExportPanel() {
           <div className="bg-slate-50 rounded-lg p-4">
             <p className="text-sm text-slate-500">Analyses</p>
             <p className="text-lg font-semibold text-slate-900">
-              {exportState.analysesCount} documents
+              {exportState.analysesCount} {exportState.analysesCount === 1 ? 'employee' : 'employees'}
             </p>
           </div>
         </div>
@@ -238,8 +238,7 @@ export function ExportPanel() {
               <div>
                 <h4 className="font-medium text-slate-900">Master Excel Workbook</h4>
                 <p className="text-sm text-slate-500 mt-1">
-                  Comprehensive 5-sheet workbook with all employee analyses, alignment matrix,
-                  recommendations, and gap analysis
+                  Six sheets covering every employee, with the words behind each score
                 </p>
               </div>
               <div className="p-2 bg-green-100 rounded-lg">
@@ -252,6 +251,7 @@ export function ExportPanel() {
             <ul className="text-sm text-slate-600 mb-4 space-y-1">
               <li>• Executive Summary with key metrics</li>
               <li>• Employee Details with all scores and adjustments</li>
+              <li>• Goal Evidence: every goal, its link and the quoted words</li>
               <li>• Alignment Matrix showing goal-objective mapping</li>
               <li>• Recommendations for each employee</li>
               <li>• Gap Analysis identifying coverage issues</li>
@@ -338,7 +338,8 @@ export function ExportPanel() {
           <li>• Excel export includes all data and is recommended for detailed analysis</li>
           <li>• PDF export is a summary suitable for executive presentations</li>
           <li>• Both exports include the latest analysis data from your session</li>
-          <li>• Generate recommendations before exporting for complete reports</li>
+          <li>• Suggestions are included for each employee whose suggestions you have opened</li>
+          <li>• Both files contain names. Share them only with people who may see individual goals</li>
         </ul>
       </div>
 

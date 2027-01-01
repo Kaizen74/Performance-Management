@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAnalysis } from '../contexts/AnalysisContext';
+import { ScoringNote } from './ScoringNote';
 
 interface KeyTheme {
   themeId: string;
@@ -26,7 +27,6 @@ interface SystemicRecommendation {
   rationale: string;
   targetAudience: string;
   expectedOutcome: string;
-  linkedGaps: string[];
 }
 
 interface PriorityAction {
@@ -50,7 +50,8 @@ interface PortfolioRecommendations {
   metadata: {
     employeesAnalyzed: number;
     averageAlignmentScore: number;
-    averageImpactScore: number;
+    goalsAnalyzed: number;
+    averageQualityScore: number;
     generatedAt: string;
   };
 }
@@ -61,38 +62,29 @@ export function PortfolioRecommendationsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [recommendations, setRecommendations] = useState<PortfolioRecommendations | null>(null);
 
-  // Fetch portfolio recommendations
-  useEffect(() => {
-    const fetchRecommendations = async () => {
-      if (!apiKey || goalAnalyses.length === 0) return;
-
-      setLoading(true);
-      setError(null);
-
-      try {
-        const response = await fetch('/api/recommendations/portfolio', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ api_key: apiKey }),
-        });
-
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.detail || `Failed to generate recommendations: ${response.status}`);
-        }
-
-        const data = await response.json();
-        setRecommendations(data);
-      } catch (err) {
-        console.error('Error fetching portfolio recommendations:', err);
-        setError(err instanceof Error ? err.message : 'Failed to generate recommendations');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchRecommendations();
+  const fetchRecommendations = useCallback(async () => {
+    if (goalAnalyses.length === 0) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/recommendations/portfolio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api_key: apiKey }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'The group summary could not be made.');
+      setRecommendations(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The group summary could not be made.');
+    } finally {
+      setLoading(false);
+    }
   }, [apiKey, goalAnalyses.length]);
+
+  useEffect(() => {
+    fetchRecommendations();
+  }, [fetchRecommendations]);
 
   const getSeverityColor = (severity: string) => {
     switch (severity) {
@@ -137,7 +129,7 @@ export function PortfolioRecommendationsPanel() {
           <p className="text-red-600 mb-4">{error}</p>
           <div className="flex space-x-3">
             <button
-              onClick={() => window.location.reload()}
+              onClick={fetchRecommendations}
               className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
             >
               Retry
@@ -198,11 +190,13 @@ export function PortfolioRecommendationsPanel() {
             <p className="text-2xl font-bold">{recommendations.metadata.averageAlignmentScore}</p>
           </div>
           <div className="bg-white/10 rounded-lg p-3">
-            <p className="text-sm opacity-75">Avg Impact</p>
-            <p className="text-2xl font-bold">{recommendations.metadata.averageImpactScore}</p>
+            <p className="text-sm opacity-75">Avg Goal Quality</p>
+            <p className="text-2xl font-bold">{recommendations.metadata.averageQualityScore}</p>
           </div>
         </div>
       </div>
+
+      <ScoringNote />
 
       {/* Executive Narrative */}
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
@@ -249,6 +243,9 @@ export function PortfolioRecommendationsPanel() {
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
         <h3 className="text-lg font-semibold text-slate-900 mb-4">Strategic Gaps</h3>
         <div className="space-y-4">
+          {recommendations.strategicGaps.length === 0 && (
+            <p className="text-slate-700">Every KPI and priority has at least one goal linked to it.</p>
+          )}
           {recommendations.strategicGaps.map((gap) => (
             <div
               key={gap.gapId}
@@ -316,17 +313,6 @@ export function PortfolioRecommendationsPanel() {
                       <p className="text-slate-900">{rec.expectedOutcome}</p>
                     </div>
                   </div>
-
-                  {rec.linkedGaps.length > 0 && (
-                    <div className="mt-3 pt-3 border-t border-slate-200">
-                      <span className="text-xs text-slate-500">Addresses gaps: </span>
-                      {rec.linkedGaps.map((gap) => (
-                        <span key={gap} className="ml-1 px-2 py-0.5 bg-slate-100 text-slate-600 text-xs rounded">
-                          {gap}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>

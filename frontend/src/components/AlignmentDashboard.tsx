@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAnalysis } from '../contexts/AnalysisContext';
-import { CoverageRadar } from './charts/CoverageRadar';
+import { CoverageBars } from './charts/CoverageBars';
+import { ScoringNote } from './ScoringNote';
 import { PortfolioRanking } from './charts/PortfolioRanking';
 import {
   categorizeSeniority,
@@ -8,86 +9,13 @@ import {
   SENIORITY_FILTER_ORDER,
   type SeniorityFilter,
 } from '../lib/seniority';
-
-// Mock seniority levels for demo data
-const MOCK_SENIORITY_LEVELS = [
-  'Individual Contributor',
-  'Individual Contributor',
-  'Team Leader',
-  'Senior Manager',
-  'Individual Contributor',
-  'Team Leader',
-  'Director',
-  'Individual Contributor',
-];
-
-// Generate mock data for demonstration
-function generateMockAnalyses(goalDocs: any[]) {
-  return goalDocs.map((doc, index) => ({
-    documentId: doc.documentId,
-    fileName: doc.fileName,
-    overallAlignmentScore: 50 + Math.floor(Math.random() * 40),
-    overallImpactScore: 45 + Math.floor(Math.random() * 45),
-    employeeContext: {
-      employeeName: doc.fileName?.replace(/\.(xlsx|docx|pdf)$/i, '') || `Employee ${index + 1}`,
-      jobTitle: ['Software Engineer', 'Product Manager', 'Team Lead', 'Senior Director', 'Analyst'][index % 5],
-      department: ['Engineering', 'Product', 'Operations', 'Finance'][index % 4],
-      seniorityLevel: MOCK_SENIORITY_LEVELS[index % MOCK_SENIORITY_LEVELS.length],
-    },
-    goals: [
-      {
-        goalId: 'G1',
-        goalText: 'Improve process efficiency',
-        alignmentScore: 75,
-        impactScore: 70,
-        alignedObjectives: ['P1', 'P3'],
-        alignmentRationale: 'Direct link to operational excellence',
-        impactRationale: 'High leverage on cost reduction',
-        gaps: [],
-      },
-      {
-        goalId: 'G2',
-        goalText: 'Develop team capabilities',
-        alignmentScore: 65,
-        impactScore: 60,
-        alignedObjectives: ['L1', 'L2'],
-        alignmentRationale: 'Supports learning objectives',
-        impactRationale: 'Builds long-term capability',
-        gaps: ['No direct financial linkage'],
-      },
-    ],
-    strategicCoverage: {
-      financial: { covered: 1, total: 2, percentage: 50 },
-      customer: { covered: 1, total: 2, percentage: 50 },
-      process: { covered: 2, total: 3, percentage: 67 },
-      learning: { covered: 1, total: 2, percentage: 50 },
-    },
-    recommendations: ['Strengthen customer focus', 'Add sustainability goals'],
-    coherenceIndex: {
-      score: 65,
-      verdict: 'Operationally Weak',
-      totalPoints: 175,
-      maxPossiblePoints: 200,
-      quadrantDistribution: {
-        'Strategic Driver': 1,
-        'Busy Work Trap': 1,
-        'Rogue Project': 0,
-        'Distraction': 0,
-      },
-      pillarCoverage: {
-        totalPillars: 4,
-        coveredPillars: ['Process', 'Learning'],
-        uncoveredPillars: ['Financial', 'Customer'],
-        coveragePercentage: 50,
-      },
-    },
-  }));
-}
+import { QUADRANTS, average, coherenceVerdict, countQuadrants, plural } from '../lib/scoring';
 
 export function AlignmentDashboard() {
   const {
-    goalDocuments,
-    goalAnalyses,
+    goalAnalyses: allAnalyses,
+    failedAnalyses,
+    strategicFramework,
     setCurrentStep,
     selectDocument,
     calculateTier,
@@ -95,12 +23,6 @@ export function AlignmentDashboard() {
 
   // Seniority filter state
   const [seniorityFilter, setSeniorityFilter] = useState<SeniorityFilter>('all');
-
-  // Use mock data if no real analyses (for demo)
-  const isSampleData = goalAnalyses.length === 0;
-  const allAnalyses = !isSampleData
-    ? goalAnalyses
-    : generateMockAnalyses(goalDocuments);
 
   // Apply seniority filter
   const analyses = seniorityFilter === 'all'
@@ -128,134 +50,95 @@ export function AlignmentDashboard() {
     (f) => f === 'all' || seniorityCounts[f] > 0
   );
 
-  // Calculate aggregate metrics
-  const avgAlignment = analyses.length > 0
-    ? Math.round(analyses.reduce((sum, a) => sum + a.overallAlignmentScore, 0) / analyses.length)
-    : 0;
-  const avgImpact = analyses.length > 0
-    ? Math.round(analyses.reduce((sum, a) => sum + a.overallImpactScore, 0) / analyses.length)
-    : 0;
+  const avgAlignment = average(analyses.map((a) => a.overallAlignmentScore));
+  const avgQuality = average(analyses.map((a) => a.overallQualityScore));
+  const avgCoherence = average(analyses.map((a) => a.coherenceIndex.score));
+  const overallTier = calculateTier(avgAlignment, avgQuality);
 
-  const overallTier = calculateTier(avgAlignment, avgImpact);
+  // A KPI counts as covered once, however many people's goals link to it
+  const linkedIds = new Set(analyses.flatMap((a) => a.goals.flatMap((g) => g.alignedObjectives)));
+  const perspectives = strategicFramework?.strategicPerspectives;
+  const coverage = [
+    { perspective: 'Financial', objectives: perspectives?.financial.objectives },
+    { perspective: 'Customer', objectives: perspectives?.customer.objectives },
+    { perspective: 'Internal Process', objectives: perspectives?.internalProcess.objectives },
+    { perspective: 'Learning & Growth', objectives: perspectives?.learningGrowth.objectives },
+  ].map(({ perspective, objectives = [] }) => ({
+    perspective,
+    covered: objectives.filter((o) => linkedIds.has(o.id)).length,
+    total: objectives.length,
+  }));
 
-  // Calculate coverage data for radar
-  const aggregateCoverage = {
-    financial: { covered: 0, total: 0 },
-    customer: { covered: 0, total: 0 },
-    process: { covered: 0, total: 0 },
-    learning: { covered: 0, total: 0 },
-  };
-
-  analyses.forEach((a) => {
-    Object.entries(a.strategicCoverage).forEach(([key, val]) => {
-      if (aggregateCoverage[key as keyof typeof aggregateCoverage]) {
-        aggregateCoverage[key as keyof typeof aggregateCoverage].covered += val.covered;
-        aggregateCoverage[key as keyof typeof aggregateCoverage].total += val.total;
-      }
-    });
-  });
-
-  const radarData = [
-    {
-      perspective: 'Financial',
-      coverage: aggregateCoverage.financial.total > 0
-        ? Math.round((aggregateCoverage.financial.covered / aggregateCoverage.financial.total) * 100)
-        : 0,
-      benchmark: 80,
-    },
-    {
-      perspective: 'Customer',
-      coverage: aggregateCoverage.customer.total > 0
-        ? Math.round((aggregateCoverage.customer.covered / aggregateCoverage.customer.total) * 100)
-        : 0,
-      benchmark: 80,
-    },
-    {
-      perspective: 'Process',
-      coverage: aggregateCoverage.process.total > 0
-        ? Math.round((aggregateCoverage.process.covered / aggregateCoverage.process.total) * 100)
-        : 0,
-      benchmark: 80,
-    },
-    {
-      perspective: 'Learning',
-      coverage: aggregateCoverage.learning.total > 0
-        ? Math.round((aggregateCoverage.learning.covered / aggregateCoverage.learning.total) * 100)
-        : 0,
-      benchmark: 80,
-    },
-  ];
-
-  // Tier distribution
   const tierDist = { high: 0, moderate: 0, low: 0 };
   analyses.forEach((a) => {
-    const tier = calculateTier(a.overallAlignmentScore, a.overallImpactScore);
-    tierDist[tier.tier]++;
+    tierDist[calculateTier(a.overallAlignmentScore, a.overallQualityScore).tier]++;
   });
 
-  // Calculate aggregate coherence metrics
-  const portfolioCoherence = {
-    avgScore: 0,
-    totalStrategicDrivers: 0,
-    totalBusyWork: 0,
-    totalRogueProjects: 0,
-    totalDistractions: 0,
-    analysesWithCoherence: 0,
-  };
-
-  analyses.forEach((a) => {
-    if (a.coherenceIndex) {
-      portfolioCoherence.avgScore += a.coherenceIndex.score;
-      portfolioCoherence.totalStrategicDrivers += a.coherenceIndex.quadrantDistribution['Strategic Driver'] || 0;
-      portfolioCoherence.totalBusyWork += a.coherenceIndex.quadrantDistribution['Busy Work Trap'] || 0;
-      portfolioCoherence.totalRogueProjects += a.coherenceIndex.quadrantDistribution['Rogue Project'] || 0;
-      portfolioCoherence.totalDistractions += a.coherenceIndex.quadrantDistribution['Distraction'] || 0;
-      portfolioCoherence.analysesWithCoherence++;
-    }
-  });
-
-  if (portfolioCoherence.analysesWithCoherence > 0) {
-    portfolioCoherence.avgScore = Math.round(portfolioCoherence.avgScore / portfolioCoherence.analysesWithCoherence);
-  }
-
-  const totalGoalsClassified = portfolioCoherence.totalStrategicDrivers + portfolioCoherence.totalBusyWork +
-    portfolioCoherence.totalRogueProjects + portfolioCoherence.totalDistractions;
-
-  // Guard against division by zero (renders "NaN%" otherwise)
-  const pct = (n: number) => totalGoalsClassified > 0 ? Math.round((n / totalGoalsClassified) * 100) : 0;
+  const quadrants = countQuadrants(analyses);
+  const totalGoals = Object.values(quadrants).reduce((sum, n) => sum + n, 0);
+  const unlinked = quadrants['Rogue Project'] + quadrants.Distraction;
+  const actions = [
+    quadrants['Busy Work Trap'] > 0 &&
+      `Ask what result is expected from the ${plural(quadrants['Busy Work Trap'], 'goal that describes', 'goals that describe')} an activity.`,
+    unlinked > 0 &&
+      `Agree which KPI or priority ${unlinked === 1 ? 'the unlinked goal' : `each of the ${unlinked} unlinked goals`} supports, or whether to drop it.`,
+  ].filter(Boolean);
 
   const handleSelectDocument = (docId: string) => {
     selectDocument(docId);
     setCurrentStep('documentDetail');
   };
 
+  if (allAnalyses.length === 0) {
+    return (
+      <div
+        className="max-w-xl mx-auto bg-white rounded-lg shadow-sm border border-slate-200 p-8 text-center"
+        data-testid="alignment-dashboard"
+      >
+        <h2 className="text-xl font-semibold text-slate-900">No results yet</h2>
+        <p className="text-slate-600 mt-2 mb-6">
+          Upload your strategy and a goals file. This page then shows which goals serve the strategy and which
+          KPIs nobody has picked up.
+        </p>
+        <button
+          type="button"
+          onClick={() => setCurrentStep('uploadStrategy')}
+          className="px-4 py-2 bg-brand-primary text-white rounded-lg hover:bg-brand-hover transition-colors"
+        >
+          Upload your strategy
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6" data-testid="alignment-dashboard">
-      {/* Sample Data Banner */}
-      {isSampleData && (
-        <div className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 flex items-center space-x-2" data-testid="sample-data-banner">
-          <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 text-xs font-semibold uppercase tracking-wide">
-            Sample data
-          </span>
-          <p className="text-sm text-amber-800">
-            Sample data — upload and analyze goal documents to see real results.
+      {failedAnalyses.length > 0 && (
+        <div role="alert" className="bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 text-sm text-slate-800">
+          <p className="font-medium">
+            <span aria-hidden="true">⚠ </span>
+            {plural(failedAnalyses.length, 'person', 'people')} could not be analysed and{' '}
+            {failedAnalyses.length === 1 ? 'is' : 'are'} missing from these results
           </p>
+          <ul className="mt-1">
+            {failedAnalyses.map((a) => <li key={a.documentId}>{a.employeeContext?.employeeName || a.fileName}: {a.error}</li>)}
+          </ul>
         </div>
       )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Documents Analyzed</p>
+          <p className="text-sm text-slate-500 mb-1">Employees</p>
           <p className="text-3xl font-bold text-slate-900">{analyses.length}</p>
         </div>
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Avg Alignment Score</p>
+          <p className="text-sm text-slate-500 mb-1">Average Alignment</p>
           <p className="text-3xl font-bold text-slate-900">{avgAlignment}</p>
         </div>
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Avg Impact Score</p>
-          <p className="text-3xl font-bold text-slate-900">{avgImpact}</p>
+          <p className="text-sm text-slate-500 mb-1">Average Goal Quality</p>
+          <p className="text-3xl font-bold text-slate-900">{avgQuality}</p>
         </div>
         <div
           className={`
@@ -268,7 +151,7 @@ export function AlignmentDashboard() {
             }
           `}
         >
-          <p className="text-sm text-slate-500 mb-1">Overall Rating</p>
+          <p className="text-sm text-slate-500 mb-1">Overall</p>
           <p
             className={`
               text-xl font-bold
@@ -284,6 +167,8 @@ export function AlignmentDashboard() {
           </p>
         </div>
       </div>
+
+      <ScoringNote />
 
       {/* Tier Distribution */}
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
@@ -331,160 +216,39 @@ export function AlignmentDashboard() {
       </div>
 
       {/* Portfolio Coherence Summary */}
-      {portfolioCoherence.analysesWithCoherence > 0 && (
+      {totalGoals > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <h3 className="text-lg font-semibold text-slate-900 mb-4">
-            Portfolio Strategy Coherence
-          </h3>
-
-          {/* Coherence Score Banner */}
-          <div className={`rounded-lg p-4 mb-4 ${
-            portfolioCoherence.avgScore >= 80
-              ? 'bg-teal-50 border border-teal-200'
-              : portfolioCoherence.avgScore >= 50
-              ? 'bg-amber-50 border border-amber-200'
-              : 'bg-rose-50 border border-rose-200'
-          }`}>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-600">Average Coherence Index</p>
-                <p className={`text-3xl font-bold ${
-                  portfolioCoherence.avgScore >= 80
-                    ? 'text-teal-700'
-                    : portfolioCoherence.avgScore >= 50
-                    ? 'text-amber-700'
-                    : 'text-rose-700'
-                }`}>
-                  {portfolioCoherence.avgScore}%
-                </p>
-              </div>
-              <div className={`px-3 py-1 rounded-full text-sm font-medium ${
-                portfolioCoherence.avgScore >= 80
-                  ? 'bg-teal-100 text-teal-800'
-                  : portfolioCoherence.avgScore >= 50
-                  ? 'bg-amber-100 text-amber-800'
-                  : 'bg-rose-100 text-rose-800'
-              }`}>
-                {portfolioCoherence.avgScore >= 80
-                  ? 'Highly Aligned'
-                  : portfolioCoherence.avgScore >= 50
-                  ? 'Operationally Weak'
-                  : 'Strategic Drift'}
-              </div>
-            </div>
-          </div>
-
-          {/* Portfolio Quadrant Distribution */}
-          <div className="mb-4">
-            <p className="text-sm font-medium text-slate-700 mb-2">
-              Aggregate Goal Classification ({totalGoalsClassified} goals across {portfolioCoherence.analysesWithCoherence} documents)
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 mb-4">
+            <h3 className="text-lg font-semibold text-slate-900">Portfolio Strategy Coherence</h3>
+            <p className="text-slate-700">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{avgCoherence}</span> out of 100.{' '}
+              {coherenceVerdict(avgCoherence)}
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-              <div className="bg-teal-50 border border-teal-200 rounded p-3 text-center">
-                <p className="text-2xl font-bold text-teal-800">{portfolioCoherence.totalStrategicDrivers}</p>
-                <p className="text-xs text-teal-600">Strategic Drivers</p>
-              </div>
-              <div className="bg-amber-50 border border-amber-200 rounded p-3 text-center">
-                <p className="text-2xl font-bold text-amber-800">{portfolioCoherence.totalBusyWork}</p>
-                <p className="text-xs text-amber-600">Busy Work Traps</p>
-              </div>
-              <div className="bg-orange-50 border border-orange-200 rounded p-3 text-center">
-                <p className="text-2xl font-bold text-orange-800">{portfolioCoherence.totalRogueProjects}</p>
-                <p className="text-xs text-orange-600">Rogue Projects</p>
-              </div>
-              <div className="bg-slate-100 border border-slate-200 rounded p-3 text-center">
-                <p className="text-2xl font-bold text-slate-800">{portfolioCoherence.totalDistractions}</p>
-                <p className="text-xs text-slate-500">Distractions</p>
-              </div>
-            </div>
           </div>
 
-          {/* Detailed Coherence Narrative */}
-          <div className="space-y-4">
-            {/* Executive Summary */}
-            <div className="bg-slate-50 rounded p-4">
-              <h4 className="text-sm font-semibold text-slate-700 mb-2">Executive Summary</h4>
-              <p className="text-sm text-slate-600">
-                {portfolioCoherence.avgScore >= 80
-                  ? `Strong strategic execution posture. ${pct(portfolioCoherence.totalStrategicDrivers)}% of goals qualify as Strategic Drivers with clear outcome orientation and strategy linkage.`
-                  : portfolioCoherence.avgScore >= 50
-                  ? `Moderate strategic alignment with execution gaps. Only ${pct(portfolioCoherence.totalStrategicDrivers)}% of goals are Strategic Drivers. The remaining ${100 - pct(portfolioCoherence.totalStrategicDrivers)}% represent efficiency loss or strategic drift.`
-                  : `Critical strategic drift detected. Just ${pct(portfolioCoherence.totalStrategicDrivers)}% of goals drive strategic outcomes. The portfolio requires substantial revision to align with organizational priorities.`}
-              </p>
-            </div>
-
-            {/* Risk Analysis */}
-            {(portfolioCoherence.totalBusyWork > 0 || portfolioCoherence.totalDistractions > 0 || portfolioCoherence.totalRogueProjects > 0) && (
-              <div className="bg-amber-50 border border-amber-200 rounded p-4">
-                <h4 className="text-sm font-semibold text-amber-800 mb-2">Risk Analysis</h4>
-                <ul className="text-sm text-amber-700 space-y-2">
-                  {portfolioCoherence.totalBusyWork > 0 && (
-                    <li>
-                      <span className="font-medium">Busy Work Trap ({portfolioCoherence.totalBusyWork} goals, {pct(portfolioCoherence.totalBusyWork)}%):</span>{' '}
-                      These goals show strategic intent but measure activities instead of outcomes.
-                      Reframe using action verbs (increase, reduce, achieve) with quantifiable targets.
-                    </li>
-                  )}
-                  {portfolioCoherence.totalRogueProjects > 0 && (
-                    <li>
-                      <span className="font-medium">Rogue Projects ({portfolioCoherence.totalRogueProjects} goals, {pct(portfolioCoherence.totalRogueProjects)}%):</span>{' '}
-                      Well-formed outcome goals that don't connect to current strategy.
-                      Review if strategy needs updating or if goals should be redirected.
-                    </li>
-                  )}
-                  {portfolioCoherence.totalDistractions > 0 && (
-                    <li>
-                      <span className="font-medium">Distractions ({portfolioCoherence.totalDistractions} goals, {pct(portfolioCoherence.totalDistractions)}%):</span>{' '}
-                      Neither outcome-focused nor strategically aligned. Consider eliminating or completely redesigning these goals.
-                    </li>
-                  )}
-                </ul>
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {QUADRANTS.map(({ key, plural: name, meaning, style }) => (
+              <div key={key} className={`border rounded-lg p-4 ${style}`}>
+                <dt className="text-sm font-medium">{name}</dt>
+                <dd className="text-2xl font-bold tabular-nums">
+                  {quadrants[key]}
+                  <span className="text-sm font-normal"> of {totalGoals}</span>
+                </dd>
+                <dd className="text-xs mt-1">{meaning}</dd>
               </div>
-            )}
+            ))}
+          </dl>
 
-            {/* Recommendations */}
-            <div className="bg-blue-50 border border-blue-200 rounded p-4">
-              <h4 className="text-sm font-semibold text-blue-800 mb-2">Priority Actions</h4>
-              <ol className="text-sm text-blue-700 space-y-1 list-decimal list-inside">
-                {portfolioCoherence.totalDistractions > 0 && (
-                  <li>
-                    Eliminate or redesign {portfolioCoherence.totalDistractions} distraction goal{portfolioCoherence.totalDistractions > 1 ? 's' : ''} that consume resources without strategic value
-                  </li>
-                )}
-                {portfolioCoherence.totalBusyWork > 2 && (
-                  <li>
-                    Convert {portfolioCoherence.totalBusyWork} output-focused goals to outcome statements with measurable success criteria
-                  </li>
-                )}
-                {portfolioCoherence.totalRogueProjects > 0 && (
-                  <li>
-                    Anchor {portfolioCoherence.totalRogueProjects} rogue project{portfolioCoherence.totalRogueProjects > 1 ? 's' : ''} to specific strategic themes or reconsider strategic priorities
-                  </li>
-                )}
-                {portfolioCoherence.avgScore < 70 && (
-                  <li>
-                    Conduct goal-writing workshops focusing on the Rigor × Alignment framework
-                  </li>
-                )}
-                {portfolioCoherence.totalStrategicDrivers < totalGoalsClassified * 0.5 && (
-                  <li>
-                    Target minimum 50% Strategic Drivers in next goal-setting cycle (currently {pct(portfolioCoherence.totalStrategicDrivers)}%)
-                  </li>
-                )}
-              </ol>
-            </div>
-
-            {/* Coherence Trend Indicator */}
-            <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-200">
-              <span>Analysis based on {totalGoalsClassified} goals across {portfolioCoherence.analysesWithCoherence} employee{portfolioCoherence.analysesWithCoherence > 1 ? 's' : ''}</span>
-              <span className={`font-medium ${
-                portfolioCoherence.avgScore >= 80 ? 'text-teal-600' :
-                portfolioCoherence.avgScore >= 50 ? 'text-amber-600' : 'text-rose-600'
-              }`}>
-                Coherence Index: {portfolioCoherence.avgScore}%
-              </span>
-            </div>
-          </div>
+          <h4 className="text-sm font-semibold text-slate-900 mt-6 mb-2">Next steps</h4>
+          {actions.length > 0 ? (
+            <ol className="text-sm text-slate-700 space-y-1 list-decimal pl-5">
+              {actions.map((action) => <li key={String(action)}>{action}</li>)}
+            </ol>
+          ) : (
+            <p className="text-sm text-slate-700">
+              No gaps were found in the wording. Check that each goal is realistic and right for the role.
+            </p>
+          )}
         </div>
       )}
 
@@ -553,23 +317,25 @@ export function AlignmentDashboard() {
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <CoverageRadar data={radarData} />
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
+        <div className="lg:col-span-2"><CoverageBars data={coverage} /></div>
+        <div className="lg:col-span-3">
         <PortfolioRanking
           documents={analyses}
           onSelectDocument={handleSelectDocument}
         />
+        </div>
       </div>
 
       {/* Actions */}
-      <div className="flex items-center justify-between bg-white rounded-lg shadow-sm border border-slate-200 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white rounded-lg shadow-sm border border-slate-200 p-6">
         <button
           onClick={() => setCurrentStep('framework')}
           className="text-slate-600 hover:text-slate-800 transition-colors"
         >
           View Strategic Framework
         </button>
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => setCurrentStep('portfolioRecommendations')}
             className="px-4 py-2 border border-indigo-600 text-indigo-600 rounded-lg hover:bg-indigo-50 transition-colors"

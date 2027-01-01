@@ -1,168 +1,137 @@
-import { useState } from 'react';
+import { useState, FormEvent } from 'react';
 import { useAnalysis } from '../contexts/AnalysisContext';
+
+type Reader = 'claude' | 'builtin';
+
+const READERS: Array<{ id: Reader; title: string; points: string[] }> = [
+  {
+    id: 'claude',
+    title: 'Claude',
+    points: [
+      'Reads for meaning, in any language',
+      'Needs an Anthropic API key, which is charged per use',
+      'Strategy and goal text go to Anthropic. Employee names do not, unless a goal mentions one. Job title and department go only when you ask for suggestions.',
+    ],
+  },
+  {
+    id: 'builtin',
+    title: 'Built-in checker',
+    points: [
+      'No key and no cost',
+      'Nothing leaves the computer this app runs on',
+      'English only. Matches words and common synonyms, so it misses some links.',
+    ],
+  },
+];
 
 export function APIKeyPanel() {
   const { apiKey, setApiKey, setCurrentStep } = useAnalysis();
-  const [inputKey, setInputKey] = useState(apiKey || '');
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<'success' | 'error' | null>(null);
+  const [reader, setReader] = useState<Reader>('claude');
+  const [inputKey, setInputKey] = useState(apiKey);
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
-  const handleTest = async () => {
-    if (!inputKey.trim()) return;
+  const key = reader === 'claude' ? inputKey.trim() : '';
+  const ready = !checking && (reader === 'builtin' || key !== '');
 
-    setTesting(true);
-    setTestResult(null);
-    setApiKey(inputKey.trim());
-
-    // Call the actual backend to test the API connection
+  const handleContinue = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!ready) return;
+    setChecking(true);
+    setProblem(null);
     try {
       const response = await fetch('/api/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: inputKey.trim() }),
+        body: JSON.stringify({ apiKey: key }),
       });
-
-      if (response.ok) {
-        const data = await response.json();
-        setTestResult(data.connected ? 'success' : 'error');
-      } else {
-        setTestResult('error');
+      const result = response.ok ? await response.json() : null;
+      if (result?.connected) {
+        setApiKey(key);
+        setCurrentStep('uploadStrategy');
+        return;
       }
+      setProblem(result?.message || 'The app server did not respond. Check that the backend is running.');
     } catch {
-      // If backend unavailable, fall back to basic validation for demo
-      const success = inputKey.startsWith('sk-') || inputKey.length > 20;
-      setTestResult(success ? 'success' : 'error');
+      setProblem('The app server did not respond. Check that the backend is running.');
     }
-
-    setTesting(false);
-  };
-
-  const handleContinue = () => {
-    setCurrentStep('uploadStrategy');
+    setChecking(false);
   };
 
   return (
-    <div className="max-w-xl mx-auto">
-      <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-        <div className="flex items-center space-x-3 mb-6">
-          <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
-            <KeyIcon className="w-5 h-5 text-blue-600" />
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">
-              Claude API Configuration
-            </h2>
-            <p className="text-sm text-slate-500">
-              Enter your Anthropic API key to enable AI analysis
-            </p>
-          </div>
-        </div>
+    <form onSubmit={handleContinue} className="max-w-3xl mx-auto bg-white rounded-lg shadow-sm border border-slate-200 p-6 sm:p-8">
+      <h2 className="text-xl font-semibold text-slate-900">Who should read the goals?</h2>
+      <p className="text-sm text-slate-600 mt-1 mb-6">
+        Either way, the same fixed rules turn what was found into scores.
+      </p>
 
-        <div className="space-y-4">
-          <div>
-            <label
-              htmlFor="apiKey"
-              className="block text-sm font-medium text-slate-700 mb-1"
-            >
-              API Key
-            </label>
-            <div className="relative">
+      <fieldset className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <legend className="sr-only">Who should read the goals</legend>
+        {READERS.map(({ id, title, points }) => (
+          <label
+            key={id}
+            className={`block rounded-lg border p-5 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-brand-primary ${
+              reader === id ? 'border-brand-primary bg-brand-subtle' : 'border-slate-200 hover:border-slate-400'
+            }`}
+          >
+            <span className="flex items-center gap-3 font-semibold text-slate-900">
               <input
-                id="apiKey"
-                type="password"
-                value={inputKey}
-                onChange={(e) => setInputKey(e.target.value)}
-                placeholder="sk-ant-..."
-                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                type="radio"
+                name="reader"
+                value={id}
+                checked={reader === id}
+                onChange={() => {
+                  setReader(id);
+                  setProblem(null);
+                }}
+                className="w-4 h-4 accent-brand-primary"
               />
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Your API key is stored locally and never sent to our servers
-            </p>
-          </div>
+              {title}
+            </span>
+            <ul className="mt-3 space-y-2 text-sm text-slate-600">
+              {points.map(point => <li key={point}>{point}</li>)}
+            </ul>
+          </label>
+        ))}
+      </fieldset>
 
-          <div className="flex items-center space-x-3">
-            <button
-              onClick={handleTest}
-              disabled={!inputKey.trim() || testing}
-              className={`
-                px-4 py-2 rounded-lg font-medium transition-colors
-                ${!inputKey.trim() || testing
-                  ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }
-              `}
-            >
-              {testing ? 'Testing...' : 'Test Connection'}
-            </button>
-
-            {testResult === 'success' && (
-              <span className="flex items-center text-green-600 text-sm">
-                <CheckIcon className="w-4 h-4 mr-1" />
-                Connected
-              </span>
-            )}
-            {testResult === 'error' && (
-              <span className="flex items-center text-red-600 text-sm">
-                <XIcon className="w-4 h-4 mr-1" />
-                Connection failed
-              </span>
-            )}
-          </div>
-
-          <div className="pt-4 border-t border-slate-200">
-            <button
-              onClick={handleContinue}
-              disabled={testResult !== 'success'}
-              className={`
-                w-full px-4 py-3 rounded-lg font-medium transition-colors
-                ${testResult === 'success'
-                  ? 'bg-blue-600 text-white hover:bg-blue-700'
-                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                }
-              `}
-            >
-              Continue to Document Upload
-            </button>
-          </div>
+      {reader === 'claude' && (
+        <div className="mt-6">
+          <label htmlFor="apiKey" className="block text-sm font-medium text-slate-700 mb-1">
+            Anthropic API key
+          </label>
+          <input
+            id="apiKey"
+            type="password"
+            autoComplete="off"
+            value={inputKey}
+            onChange={(e) => setInputKey(e.target.value)}
+            placeholder="sk-ant-..."
+            className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-primary focus:border-brand-primary outline-none"
+          />
+          <p className="mt-2 text-sm text-slate-600">
+            The key is used through this app's server to call Anthropic. It is not saved, so you enter it again
+            next time. Create one at console.anthropic.com, under API Keys.
+          </p>
         </div>
+      )}
 
-        <div className="mt-6 p-4 bg-slate-50 rounded-lg">
-          <h3 className="text-sm font-medium text-slate-700 mb-2">
-            How to get an API key
-          </h3>
-          <ol className="text-sm text-slate-600 space-y-1 list-decimal list-inside">
-            <li>Go to console.anthropic.com</li>
-            <li>Sign in or create an account</li>
-            <li>Navigate to API Keys</li>
-            <li>Create a new API key and copy it here</li>
-          </ol>
-        </div>
-      </div>
-    </div>
-  );
-}
+      {problem && (
+        <p role="alert" className="mt-6 text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-4 py-3">
+          <span aria-hidden="true">⚠ </span>
+          {problem}
+        </p>
+      )}
 
-function KeyIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
-    </svg>
-  );
-}
-
-function CheckIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-    </svg>
-  );
-}
-
-function XIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-    </svg>
+      <button
+        type="submit"
+        disabled={!ready}
+        className={`mt-6 w-full px-4 py-3 rounded-lg font-medium transition-colors ${
+          ready ? 'bg-brand-primary text-white hover:bg-brand-hover' : 'bg-slate-100 text-slate-500 cursor-not-allowed'
+        }`}
+      >
+        {checking ? 'Checking...' : 'Continue'}
+      </button>
+    </form>
   );
 }

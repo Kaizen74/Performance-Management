@@ -112,11 +112,14 @@ export function StrategicFrameworkView() {
                 <span className="text-2xl">{p.icon}</span>
                 <h3 className="text-lg font-semibold text-slate-900">{p.label}</h3>
                 <span className="ml-auto text-sm text-slate-500">
-                  {objectives.length} objectives
+                  {objectives.length} {objectives.length === 1 ? 'objective' : 'objectives'}
                 </span>
               </div>
 
               <div className="space-y-3">
+                {objectives.length === 0 && (
+                  <p className="text-sm text-slate-500">None stated in the uploaded documents.</p>
+                )}
                 {objectives.map((obj) => (
                   <div
                     key={obj.id}
@@ -145,6 +148,7 @@ export function StrategicFrameworkView() {
       </div>
 
       {/* Strategic Themes */}
+      {framework.strategicThemes.length > 0 && (
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
         <h3 className="text-lg font-semibold text-slate-900 mb-4">
           Strategic Themes
@@ -170,6 +174,7 @@ export function StrategicFrameworkView() {
           ))}
         </div>
       </div>
+      )}
 
       {/* Navigation */}
       <div className="flex items-center justify-between">

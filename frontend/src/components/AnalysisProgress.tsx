@@ -14,18 +14,18 @@ export function AnalysisProgress() {
     setCurrentStep,
     setProcessing,
     setStrategicFramework,
-    addGoalAnalysis,
+    setGoalAnalyses,
     setError,
   } = useAnalysis();
 
   const [steps, setSteps] = useState<Step[]>([
-    { id: 'synthesize', label: 'Synthesizing Strategic Framework', status: 'pending' },
-    { id: 'analyze', label: 'Analyzing Goal Alignment', status: 'pending' },
-    { id: 'coherence', label: 'Calculating Coherence Index', status: 'pending' },
+    { id: 'synthesize', label: 'Read the strategy', status: 'pending' },
+    { id: 'analyze', label: 'Check each goal against it', status: 'pending' },
   ]);
 
   const [progress, setProgress] = useState(0);
   const [currentMessage, setCurrentMessage] = useState('Initializing analysis...');
+  const [failed, setFailed] = useState(false);
   const analysisStarted = useRef(false);
 
   const updateStep = (stepId: string, status: Step['status'], error?: string) => {
@@ -42,11 +42,14 @@ export function AnalysisProgress() {
   }, []);
 
   const runAnalysis = async () => {
+    setFailed(false);
+    setError(null);
+    setSteps(prev => prev.map(s => ({ ...s, status: 'pending', error: undefined })));
     try {
       // Step 1: Synthesize Strategic Framework
       setProgress(10);
       updateStep('synthesize', 'active');
-      setCurrentMessage('Extracting strategic elements from uploaded documents...');
+      setCurrentMessage('Listing the KPIs and priorities in your documents...');
 
       const strategyResponse = await fetch('/api/analyze/strategy', {
         method: 'POST',
@@ -55,8 +58,8 @@ export function AnalysisProgress() {
       });
 
       if (!strategyResponse.ok) {
-        const errorData = await strategyResponse.json();
-        throw new Error(`Strategy analysis failed: ${errorData.detail || 'Unknown error'}`);
+        const errorData = await strategyResponse.json().catch(() => ({}));
+        throw new Error(errorData.detail || 'The strategy could not be read.');
       }
 
       const framework = await strategyResponse.json();
@@ -66,7 +69,7 @@ export function AnalysisProgress() {
 
       // Step 2: Analyze Goal Alignment
       updateStep('analyze', 'active');
-      setCurrentMessage('Analyzing employee goals against strategic framework...');
+      setCurrentMessage('Looking for links between goals and the strategy...');
 
       const goalsResponse = await fetch('/api/analyze/goals', {
         method: 'POST',
@@ -78,24 +81,13 @@ export function AnalysisProgress() {
       });
 
       if (!goalsResponse.ok) {
-        const errorData = await goalsResponse.json();
-        throw new Error(`Goals analysis failed: ${errorData.detail || 'Unknown error'}`);
+        const errorData = await goalsResponse.json().catch(() => ({}));
+        throw new Error(errorData.detail || 'The goals could not be checked.');
       }
 
       const analysisResult = await goalsResponse.json();
+      setGoalAnalyses(analysisResult.analyses || []);
       updateStep('analyze', 'complete');
-      setProgress(70);
-
-      // Step 3: Process coherence and add analyses
-      updateStep('coherence', 'active');
-      setCurrentMessage('Calculating coherence indices and generating narratives...');
-
-      // Add each analysis to context
-      for (const analysis of analysisResult.analyses || []) {
-        addGoalAnalysis(analysis);
-      }
-
-      updateStep('coherence', 'complete');
       setProgress(100);
       setCurrentMessage('Analysis complete!');
 
@@ -108,7 +100,8 @@ export function AnalysisProgress() {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : 'Analysis failed';
       setError(errorMessage);
-      setCurrentMessage(`Error: ${errorMessage}`);
+      setCurrentMessage('The analysis stopped before it finished.');
+      setFailed(true);
 
       // Mark current active step as error
       setSteps(prev => prev.map(s =>
@@ -122,14 +115,16 @@ export function AnalysisProgress() {
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
-            {progress < 100 ? (
+            {failed ? (
+              <XIcon className="w-8 h-8 text-rose-600" />
+            ) : progress < 100 ? (
               <SpinnerIcon className="w-8 h-8 text-blue-600 animate-spin" />
             ) : (
               <CheckIcon className="w-8 h-8 text-green-600" />
             )}
           </div>
           <h2 className="text-xl font-semibold text-slate-900">
-            {progress < 100 ? 'Analyzing Documents' : 'Analysis Complete'}
+            {failed ? 'Analysis Stopped' : progress < 100 ? 'Analyzing Documents' : 'Analysis Complete'}
           </h2>
           <p className="text-slate-500 mt-1 text-sm">
             {currentMessage}
@@ -208,12 +203,30 @@ export function AnalysisProgress() {
           ))}
         </div>
 
-        <p className="text-center text-sm text-slate-500 mt-6">
-          {progress < 100
-            ? "This may take a minute. Please don't close this window."
-            : "Redirecting to results..."
-          }
-        </p>
+        {failed ? (
+          <div className="flex justify-center gap-3 mt-6">
+            <button
+              type="button"
+              onClick={() => setCurrentStep('apiConfig')}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              Back to setup
+            </button>
+            <button
+              type="button"
+              onClick={runAnalysis}
+              className="px-4 py-2 bg-brand-primary text-white rounded-lg hover:bg-brand-hover transition-colors"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="text-center text-sm text-slate-500 mt-6">
+            {progress < 100
+              ? "This may take a few minutes for a large file. Please don't close this window."
+              : 'Opening your results...'}
+          </p>
+        )}
       </div>
     </div>
   );
