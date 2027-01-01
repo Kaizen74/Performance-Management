@@ -82,7 +82,7 @@ class TestSigningIn:
         for method, path in every_goal_route():
             assert stranger.request(method, path).status_code == 401, f'{method} {path} is open to anyone'
         assert stranger.get('/api/accounts').status_code == 401
-        assert stranger.get('/api/session').json() == {'setupNeeded': False, 'account': None, 'workspaces': []}
+        assert stranger.get('/api/session').json() == {'laptop': False, 'setupNeeded': False, 'account': None, 'workspaces': []}
 
     def test_wrong_password_and_unknown_name_look_the_same(self, admin):
         replies = [TestClient(app).post('/api/session', json={'username': n, 'password': 'wrong'}) for n in ('admin', 'nobody')]

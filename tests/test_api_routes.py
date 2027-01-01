@@ -215,8 +215,10 @@ class TestExportEndpoints:
         assert resp.status_code == 200, resp.text
         assert resp.content[:4] == b'%PDF'
 
-    def test_export_temp_files_removed(self, analyzed_client):
+    def test_export_temp_files_removed(self, analyzed_client, tmp_path, monkeypatch):
         import glob
+        import tempfile
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))  # its own folder, so other tests cannot disturb it
         before = set(glob.glob(os.path.join(tempfile_dir(), 'sgaa_*')))
         analyzed_client.post("/api/export/pdf")
         analyzed_client.post("/api/export/excel")

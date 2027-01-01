@@ -320,12 +320,6 @@ interface AnalysisContextType extends AnalysisState {
   setTeamManager: (manager: string) => void;
   setCurrentStep: (step: AnalysisStep) => void;
   selectDocument: (docId: string | null) => void;
-  calculateTier: (alignmentScore: number, qualityScore: number) => {
-    tier: 'high' | 'moderate' | 'low';
-    color: string;
-    label: string;
-    composite: number;
-  };
 }
 
 // Earlier versions saved the key in the browser. Remove any copy left behind.
@@ -433,17 +427,6 @@ export function AnalysisProvider({ children, start = 'apiConfig' }: { children: 
     setState(prev => ({ ...prev, selectedDocumentId: docId }));
   }, []);
 
-  const calculateTier = useCallback((alignmentScore: number, qualityScore: number) => {
-    const composite = (alignmentScore * 0.6) + (qualityScore * 0.4);
-    if (composite >= 80) {
-      return { tier: 'high' as const, color: '#0D9488', label: 'Strong Strategic Fit', composite };
-    }
-    if (composite >= 50) {
-      return { tier: 'moderate' as const, color: '#F59E0B', label: 'Partial Alignment', composite };
-    }
-    return { tier: 'low' as const, color: '#E11D48', label: 'Requires Revision', composite };
-  }, []);
-
   const value: AnalysisContextType = {
     ...state,
     setReader,
@@ -458,7 +441,6 @@ export function AnalysisProvider({ children, start = 'apiConfig' }: { children: 
     setTeamManager,
     setCurrentStep,
     selectDocument,
-    calculateTier,
   };
 
   return (

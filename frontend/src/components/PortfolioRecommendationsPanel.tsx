@@ -104,7 +104,7 @@ export function PortfolioRecommendationsPanel() {
     return (
       <div className="space-y-6">
         <div className="bg-gradient-to-r from-indigo-600 to-purple-700 rounded-lg shadow-lg p-6 text-white">
-          <h2 className="text-2xl font-bold mb-2">Generating Portfolio Analysis</h2>
+          <h2 className="text-2xl font-bold mb-2">Preparing the group summary</h2>
           <p className="opacity-90 mb-4">
             Synthesizing themes across {goalAnalyses.length} employees...
           </p>
@@ -121,7 +121,7 @@ export function PortfolioRecommendationsPanel() {
     return (
       <div className="space-y-6">
         <div className="bg-red-50 rounded-lg border border-red-200 p-6">
-          <h2 className="text-xl font-bold text-red-800 mb-2">Portfolio Analysis Failed</h2>
+          <h2 className="text-xl font-bold text-red-800 mb-2">The group summary could not be made</h2>
           <p className="text-red-600 mb-4">{error}</p>
           <div className="flex space-x-3">
             <button
@@ -147,7 +147,7 @@ export function PortfolioRecommendationsPanel() {
     return (
       <div className="space-y-6">
         <div className="bg-amber-50 rounded-lg border border-amber-200 p-8 text-center">
-          <h2 className="text-xl font-bold text-amber-800 mb-2">No Portfolio Data</h2>
+          <h2 className="text-xl font-bold text-amber-800 mb-2">No results yet</h2>
           <p className="text-amber-700 mb-4">
             Please run goal analysis first to generate portfolio recommendations.
           </p>
@@ -168,7 +168,7 @@ export function PortfolioRecommendationsPanel() {
       <div className="bg-gradient-to-r from-indigo-600 to-purple-700 rounded-lg shadow-lg p-6 text-white">
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-2xl font-bold mb-2">Portfolio Strategic Analysis</h2>
+            <h2 className="text-2xl font-bold mb-2">Group summary</h2>
             <p className="opacity-90 text-lg">{recommendations.executiveSummary.overallHealth}</p>
           </div>
           <div className="text-right">

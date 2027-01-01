@@ -25,10 +25,10 @@ export default {
         },
       },
       fontFamily: {
-        // One family, actually loaded in index.html. A second display face was
+        // One family, shipped with the app so that it works offline. A second display face was
         // previously declared here but never loaded or referenced, so every
         // `font-display` class silently fell back to the system stack.
-        sans: ['DM Sans', 'Inter', 'system-ui', 'sans-serif'],
+        sans: ['DM Sans Variable', 'Inter', 'system-ui', 'sans-serif'],
       },
     },
   },

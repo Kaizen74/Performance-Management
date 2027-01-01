@@ -6,6 +6,38 @@ accidental.
 
 ---
 
+## 2027-01-01 (laptop version)
+
+**The app is for one person on one laptop.**
+The owner chose this. A double-click replaces Docker Desktop, which costs money in larger
+companies. The server version stays for the day it is needed.
+
+**No password on the laptop, but still a session.**
+The Windows login protects it. The start program opens the browser with a one-time address
+that signs the owner in. Without that, any website open in the browser could read the goals.
+
+**The built screens are kept in the repository.**
+Then the laptop needs only Python, not Node. A test fails if they fall behind the source.
+
+**Exact versions of every part, and Python 3.11 to 3.14.**
+One part does not support Python 3.15 yet. The start file fetches 3.13 by itself.
+
+**The results page leads with one answer, then two pictures.**
+How many goals would move a KPI, which KPIs have goals behind them, and which teams they come
+from. The "Overall" band and average alignment score are gone: one figure hid both. Link
+colours are the same everywhere, and each has a symbol and a word.
+
+---
+
+## 2027-01-01 (after Phase 3)
+
+**The README is a user guide first.**
+It follows the order people work in: install, try the example, run your own goals, act on
+what you find, repeat. Scoring rules and developer notes come after. Bold words in the steps
+are exactly what is on screen, and a test fails if a button is renamed without the guide.
+
+---
+
 ## 2027-01-01 (Phase 3)
 
 **The app asks and never writes goals.**

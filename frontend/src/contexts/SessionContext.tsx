@@ -16,6 +16,8 @@ export interface WorkspaceAccess {
 }
 
 export interface Session {
+  /** One person on their own computer: no passwords and no other people */
+  laptop: boolean;
   /** True until the first account has been created */
   setupNeeded: boolean;
   account: Account | null;

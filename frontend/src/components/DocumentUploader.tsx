@@ -181,6 +181,8 @@ export function DocumentUploader({ maxFiles, title, description }: DocumentUploa
                     </div>
                   </div>
                   <button
+                    type="button"
+                    aria-label={`Remove ${doc.fileName}`}
                     onClick={() => handleRemoveDocument(doc.documentId)}
                     className="p-1 text-slate-400 hover:text-red-500 transition-colors"
                   >

@@ -1,0 +1,4 @@
+# Windows needs these line endings exactly as they are
+*.bat -text
+# Built files
+backend/screens/** -text -diff

@@ -30,6 +30,7 @@ class Storage:
 
     def __init__(self, folder: Path):
         self.folder, self._database, self._workspaces = Path(folder), None, None
+        self.laptop = False  # one person on their own computer, signed in by laptop.py
 
     @property
     def database(self) -> Database:
@@ -126,6 +127,7 @@ def _start_session(request: Request, response: Response, username: str) -> Dict[
 
 def _describe(account: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return {
+        'laptop': storage.laptop,
         'setupNeeded': not storage.database.has_accounts(),
         'account': account,
         'workspaces': storage.database.memberships(account['username']) if account else [],

@@ -1,135 +1,296 @@
 # Strategic Goal Alignment Analyzer (SGAA)
 
-SGAA checks whether employee goals serve your strategy. It reads your strategy or
-scorecard, looks for the KPI or priority each goal supports, and shows the exact
-words behind every link. If it finds no link, it says so.
+SGAA shows whether people's goals serve your strategy, and gives managers the right
+questions to ask when they do not. It quotes the exact words behind every link it finds.
+If it finds no link, it says so.
 
-Scores describe how goals are written, not how people perform. They are there to
-start a conversation between manager and employee. Do not use them for ratings,
-pay or promotion.
+Scores describe how goals are written, not how people perform. Use them to start a
+conversation, never for ratings, pay or promotion.
 
-> **Before you upload real goals:** this repository is public. Keep real goals,
-> scorecards and strategy decks out of it. The `/private/` folder is ignored by git.
+> **This repository is public.** Never put real goals, scorecards or strategy decks in this
+> folder or on this page. You upload them in the app, which keeps them on your laptop.
+
+**User guide**
+
+1. [Install and open the app](#1-install-and-open-the-app)
+2. [Try it in 20 minutes](#2-try-it-in-20-minutes)
+3. [Run your own goals](#3-run-your-own-goals)
+4. [Read the results](#4-read-the-results)
+5. [Act on what you find](#5-act-on-what-you-find)
+6. [Follow the yearly rhythm](#6-follow-the-yearly-rhythm)
+7. [Who does what](#7-who-does-what)
+8. [Check that you can trust it](#8-check-that-you-can-trust-it)
+9. [When something goes wrong](#9-when-something-goes-wrong)
+
+**Reference:** [How scoring works](#how-scoring-works) ·
+[Sharing it with others](#sharing-it-with-others) · [For developers](#for-developers)
+
+In sections 2 to 5, words in **bold** are exactly what you see on screen.
 
 ---
 
-## What it does
+## 1. Install and open the app
 
-| Step | What happens |
-|---|---|
-| **1. Setup** | Choose who reads the goals: Claude Opus or Claude Sonnet (needs an Anthropic API key), or the built-in checker (free, no key). |
-| **2. Strategy** | Upload PDF, Word, PowerPoint or Excel. The app lists the KPIs and priorities it finds and adds none of its own. |
-| **3. Goals** | Upload a CSV or Excel export from your HR system. The SAP SuccessFactors layout works as it is. |
-| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, and the KPIs nobody has picked up. **Line of Sight** follows each goal up to the strategy. |
-| **5. Talk** | Managers get questions to ask and record what was agreed. Frontline teams get a one-page goal card. |
-| **6. Recheck** | Each quarter, keep, change or drop each goal and see what moved. |
-| **7. Export** | Download an Excel workbook and a PDF report. |
+The app runs only on your laptop. Your files, goals and results stay on it.
 
-Before you rely on the scores, compare the app with two HR raters (see below).
+**First time**
 
-### Templates
+1. **Get Python,** the free program that runs the app. Open the Microsoft Store, search for
+   "Python Install Manager" and install it. You can also get it from
+   [python.org](https://www.python.org/downloads/). On a work laptop, ask IT first.
+2. **Get the app.** At the top of this page, choose **Code**, then **Download ZIP**.
+   Right-click the downloaded file, choose **Extract All**, and keep the folder somewhere
+   easy to find.
+3. **Start it.** Open the folder and double-click **Start SGAA**. If Windows warns you about
+   the file, choose **More info**, then **Run anyway**.
 
-Each upload screen has two downloads: a blank Excel template, and the same template
-filled in for a made-up company. Upload the filled-in pair as it is to try the app.
+The first start downloads about 130 MB and takes a few minutes. Your browser then opens the
+app. There is no password, because your Windows login already protects it.
 
-| Template | You fill in | Required |
+**Every other day:** double-click **Start SGAA**. It takes seconds and works offline, unless
+you choose Claude to read the goals.
+
+**To stop the app:** close the black window. Your work is saved.
+
+**To update the app:** download the ZIP again and use the new folder. Your work is kept, because
+it is stored separately, in `AppData\Local\SGAA` under your Windows user folder. To back it up,
+stop the app and copy the `data` folder from there to an encrypted place.
+
+---
+
+## 2. Try it in 20 minutes
+
+Learn the app on a made-up company before you use your own goals.
+
+1. Choose **Built-in checker**, then **Continue**.
+2. On the strategy page, choose **Download filled-in example**. Upload that same file, then
+   choose **Next: Upload Goals**.
+3. Do the same on the goals page, then choose **Start Analysis**.
+4. Check the KPIs the app read, then choose **View Alignment Dashboard →**.
+
+Open the goals example in Excel beside the app. Its "Worked example" tab says what is
+strong or weak about each goal. Then find these five things:
+
+| Find this | Where | What it teaches |
 |---|---|---|
-| Strategy | One KPI or priority per row, with its perspective, target, weight and keywords. An "About" tab says whether it is for the whole organisation, a department or a team. | KPI or priority |
-| Goals | One goal per row, with the employee's name or code, job title, department, seniority and weight. The green columns record how goals connect and are optional. | Name or code, and goal |
+| E006 copied the sales director's goal | **Line of Sight**, then **Copied down** | A goal can score well and still be wrong for the person |
+| Nobody owns Workplace accidents | **Line of Sight**, KPI P2 | One vague goal touches it, and no one answers for it |
+| E002 has not confirmed shared work with E004 | **Line of Sight**, **Shared work** | Shared goals need both people to agree |
+| "Redesign the staff newsletter" links to nothing | **Team Reviews**, people with **No manager recorded** | A busy task can have a date and still not matter |
+| E006's second goal scores 0 for alignment but reaches the strategy | **People**, E006 | The link is real, but the goal does not say it |
 
-Keep the tab names and column headings. The app ignores the help and example tabs.
-Keywords are the other words your people use for a KPI. They help the built-in
-checker most.
-
-You can still upload a strategy as PDF, Word or PowerPoint, and goals straight from
-your HR system. Up to five strategy files are read together.
-
-### Line of sight: how goals connect
-
-This page shows whether the strategy reaches people's goals, one step at a time. It
-never changes a score. Files without the green columns still work; the page then uses
-only the KPI links found in the wording.
-
-| Optional column | What to put in it |
-|---|---|
-| Goal ID | A short code for the goal, such as 101 |
-| Manager | The manager's name or code |
-| Supports | The ID of the one goal or KPI directly above |
-| Own, Contribute or Monitor | The person's part. Each KPI needs one owner |
-| Works with | People who share the goal. It counts only when both list each other |
-| It moves because | "If I achieve this, the goal above moves because..." |
-| Guardrail | What must not get worse while chasing the target |
-
-You do not have to start from nothing. After an analysis, choose **Line of Sight**, then
-**Download the goals to complete**. The file holds the same goals with IDs and likely
-KPIs filled in. Complete the green columns and upload it from the same page.
-
-Each goal gets one label for its step up:
-
-| Label | Meaning |
-|---|---|
-| Translated | Its own words, or its owner's reason, show how it moves what is above |
-| Copied down | It repeats the goal above, with no target of its own |
-| Drifted | It names something above, but does not show how it moves it |
-| Unlinked | It connects to nothing |
-| Not checked | The text could not be read |
-
-A goal reaches the strategy only when every step above it is Translated. The page also
-lists KPIs with no owner or several, shared work only one side has confirmed, risky
-targets with no guardrail, and mistakes in the file such as an ID nobody uses. An owner's
-reason is taken at their word, so the page asks the reader to check it.
-
-### Coaching, not writing
-
-The app asks questions and never writes a goal. People act more on goals they wrote
-themselves. Open a person's page and choose **Questions to talk about**. They can type
-their own wording there and check it against the same rules. If Claude answers with a
-statement, or a figure nobody gave, the app drops it.
-
-People are listed by name, never ranked, and no score appears beside a name in the list,
-the team review or the PDF. Scores are on each person's own page and in the Excel
-workbook.
-
-### Team reviews and the team card
-
-**Team Reviews** shows a manager their people's goals, what to ask about each, and three
-choices: keep, change or drop. The Manager column of the goals file decides who is in
-which team.
-
-**Team card** is for teams without a desk. The supervisor agrees up to three shared goals
-with the team, in any language, and prints one A4 page with a box for each week's result.
-Saving it as a PDF puts it on phones. It names nobody.
-
-### Quarterly check
-
-1. Managers record keep, change or drop for each goal.
-2. Save the check. This keeps the goals, links and decisions.
-3. Download the next goals file. Dropped goals are gone and agreed wording is in place.
-4. Next quarter, upload the updated file. The page shows which goals changed, which KPIs
-   gained or lost an owner, and what was agreed but not done.
-
-Movement counts goals and KPIs, not people's points. Joiners and leavers are counted
-apart. If you upload a new file without saving, decisions already made are saved for you.
-
-### Who sees what
-
-| Role | Sees |
-|---|---|
-| Administrator | Accounts and workspaces. Goals only in workspaces they also belong to. |
-| Editor | Everything in their workspace |
-| Manager | Only the people who name them in the Manager column: reviews and the team card, without scores |
-
-A workspace holds one group's strategy, goals and results, and nothing is shared between
-workspaces. The first person to open the app creates the administrator account, then adds
-others under **People and workspaces**. Use codes instead of names if two managers share
-a name, or each would see the other's team.
-
-### Company, department or team strategy
-
-The app uses your answer in the strategy template's "About" tab. For other documents it
-works it out from the title and headings. The results are labelled to match.
+![The dashboard for the made-up company](docs/images/dashboard.png)
 
 ---
+
+## 3. Run your own goals
+
+Good results depend mostly on these two files. Allow more time for them than for the app.
+
+### Prepare the strategy
+
+On the strategy page, choose **Download blank template**. You can also upload a PDF, Word or
+PowerPoint file, but the template gives the best results.
+
+- **List 5 to 15 KPIs or priorities, one per row.** A long list makes every goal look linked
+  to something.
+- **Write KPIs, not slogans.** "Product return rate" works. "Be world class" matches nothing.
+- **Fill in the Keywords column.** List the other words your people use, such as "returns,
+  faulty items, damaged items". This improves the built-in checker more than anything else.
+- **Fill in the "About" tab.** It tells the app whether this is the strategy of the whole
+  organisation, a department or a team. Compare a team's goals with its own strategy.
+
+### Prepare the goals
+
+Use the goals template, or an export from your HR system. The SAP SuccessFactors layout
+works as it is.
+
+- **Use codes, not names,** such as E001, until your data protection team agrees otherwise.
+- **Fill in the Manager column** if you can. Team Reviews and manager access depend on it.
+- **Give each goal its own row,** and keep the wording as the person wrote it.
+- **Leave the other green columns blank at first.** The app fills in much of them for you
+  later (see [Connect the goals](#connect-the-goals)).
+- **Fill in the Department column.** It gives you the picture of which teams serve which KPI.
+- **Keep it to 500 people per file.** For more, choose "Workspaces" at the top and make one for
+  each division.
+
+### Choose who reads the goals
+
+| | Built-in checker | Claude |
+|---|---|---|
+| Best for | Learning the app, sensitive goals, strategies with good keywords | Goals in varied wording or several languages |
+| Cost | Free | Charged by Anthropic per use. Try a small file first |
+| Leaves your computer | Nothing | Strategy and goal text, including the "It moves because" reasons. Names stay unless a goal mentions one. Job title and department go only for coaching questions |
+| Weakness | English only. Misses links worded very differently | Needs a key from console.anthropic.com, and approval to send goals out |
+
+Claude Opus 5.6 also needs an Anthropic account that allows 30 days of data retention. Stay
+with one reader all year. Switching changes the results even when no goal has changed.
+
+### Run it
+
+Upload both files and choose **Start Analysis**. You can close the page while it runs. If it
+stops, choose **Continue**: nobody already read is read or charged for again.
+
+**Check the KPI list before you look at any score.** The first page shows every KPI the app
+found. If one is missing or wrong, fix the file, choose **Strategy** at the top, remove the
+old file, upload the new one and run again. Your goals stay loaded, so you need not upload
+them again.
+
+---
+
+## 4. Read the results
+
+Read from the whole group down to one person, in this order:
+
+1. **Is anyone missing?** A yellow box at the top lists people the app could not read.
+2. **Goals by link to the strategy.** How many goals would move a KPI, sit in the same area,
+   or have no link. If more than half have no link, suspect the file before the people: add
+   keywords and run again.
+3. **Goals behind each KPI.** Which KPIs carry the most goals, and which have none. Choose
+   a bar to see the goals themselves.
+4. **Which teams serve which KPI.** Where the effort comes from. Choose a cell to see
+   that team's goals. An empty cell matters only if that team should be helping.
+5. **Line of Sight.** Who owns each KPI, and where the chain breaks.
+6. **People.** Open one person to see the quoted words behind each link.
+
+**Read the quotes, not just the number.** If a quote does not convince you, trust your own
+judgement over the app's.
+
+---
+
+## 5. Act on what you find
+
+| You see | It means | Do this |
+|---|---|---|
+| **No link found** | Nothing in the wording connects to a KPI | Ask which KPI it helps. If none, ask whether it is worth doing |
+| **Partial link** | Right area, no result | Ask "What should change because of this work?" |
+| **Copied down** | It repeats the goal above | Ask "What is your own part in this?" |
+| **Drifted** | It names a goal above, but the words do not show how it helps | Ask them to finish: "If I achieve this, the goal above moves because..." |
+| **Unlinked** | It connects to nothing above | Agree what it supports, or drop it |
+| **No owner** | People contribute, but nobody answers for the KPI | Name one owner |
+| **Several owners** | Nobody is clearly responsible | Agree on one |
+| **In nobody's goals** | No goal touches this KPI | Name an owner, or note that it belongs to another group |
+| **Not confirmed** | Only one person listed the shared work | Have both people talk, then list each other |
+| **Needs a guardrail** | Chasing this target could harm something else | Agree what must not get worse |
+
+### Connect the goals
+
+An export from an HR system rarely says which goal supports which. To add that:
+
+1. Open **Line of Sight** and choose **Download the goals to complete**. IDs and likely KPIs
+   are already filled in.
+2. Complete the green columns from the top of the organisation down. Each KPI needs one
+   person marked Own.
+3. Choose **Upload the completed file** and run it again.
+
+These columns never change a score.
+
+### Hold the conversations
+
+Open **Team Reviews**. Each manager sees their people's goals and what to ask. For each goal:
+
+1. Ask the questions and listen.
+2. Choose **Keep**, **Change** or **Drop**.
+3. If it changes, let the employee write the new wording in **In your own words**, then
+   choose **Check my wording**. The app never writes the goal, because people act more on
+   goals they wrote themselves.
+
+![A manager's review of one person's goals](docs/images/team-review.png)
+
+### Give frontline teams a card
+
+For teams without a desk, choose **Make a team card** in a team's review. Agree up to three
+goals with the team, in their language. Then choose **Print or save as PDF** for the
+noticeboard or for phones. Fill in one box each week and talk about it for five minutes.
+Leave out names.
+
+### Save, then recheck
+
+Open **Quarterly Check** and choose **Save check** when the reviews are done. Then choose
+**Download the next goals file**: dropped goals are gone and agreed wording is in place. Next
+quarter, update that file, choose **Upload updated goals**, and run it. The page shows what
+changed, which KPIs gained or lost an owner, and what was agreed but not done.
+
+---
+
+## 6. Follow the yearly rhythm
+
+| When | Do this | Who |
+|---|---|---|
+| Before goal setting | Agree the KPI list and keywords. Run last year's goals to find gaps | HR lead, strategy owner |
+| Goals in draft | Run the drafts. Fix KPIs with no owner first, then connect the goals | HR lead, leadership team |
+| Before sign-off | Review each person's goals and agree changes | Managers |
+| At sign-off | Save the check. Make the team cards | HR lead, supervisors |
+| Every week | Fill in the card together for five minutes | Frontline teams |
+| Every quarter | Review, save the check, update the goals file, run again | Managers, then HR lead |
+| Year end | Look at what moved over the year, and improve the KPI list for the next one | HR lead, leadership team |
+
+**Start before goals are signed off.** That is when people are still willing to change them.
+
+**Start small.** Run one department of 30 to 50 people through one quarter before a wider
+rollout.
+
+---
+
+## 7. Who does what
+
+On your laptop, you do the work in the app and everyone else works from what you show or send
+them.
+
+| Person | What they do | What you give them |
+|---|---|---|
+| You (HR lead) | Prepare the files, run the app, save the checks | The app |
+| Leadership team | Agree the KPIs, and name an owner for each | The results page on screen, or the PDF report |
+| Managers | Review goals with their people | Sit together at **Team Reviews**, or send their part of the Excel report |
+| Frontline supervisors | Agree and update the team card | The printed card |
+| HR raters | Check the app's judgement | The rating sheet, without names |
+
+The Excel and PDF reports contain names or codes, so send each person only what they may see.
+
+**What to tell employees.** Before you use their goals, tell them what the app reads, that it
+checks wording and not performance, who can see the results, and how to question them.
+
+---
+
+## 8. Check that you can trust it
+
+Nobody has yet compared the app with experienced people. Do this once with your own goals
+before you act on the scores:
+
+1. Run about 150 real goals, without names.
+2. On the dashboard, choose "Check it with two HR raters" and download the rating sheet.
+3. Two HR partners each fill it in alone. Allow half a day. At least 50 goals must be rated
+   by both.
+4. Upload both sheets.
+
+| Result | What to do |
+|---|---|
+| The app agrees with your raters | Use it for this strategy. Repeat when the strategy or the reader changes |
+| The raters disagree with each other | Agree what counts as a link, then rate again |
+| Do not rely on the scores yet | Look at the goals listed, add keywords, and run again |
+
+---
+
+## 9. When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "SGAA needs Python" | Install the Python Install Manager (step 1 of [Install](#1-install-and-open-the-app)), then double-click Start SGAA again. |
+| "The download did not finish" | Check your internet connection and try again. On a work laptop, ask IT whether Python may download packages from pypi.org. |
+| The black window closes or shows an error | Double-click Start SGAA again. If it comes back, send a photo of the window to whoever supports the app. |
+| The page says to double-click Start SGAA | The app was stopped, or you opened an old link. Start it again. |
+| "No KPIs or priorities were found in the strategy" | Use the strategy template, or upload a document that lists them. |
+| Most goals show "No link found" | Add keywords and run again. Some goals really have no link. |
+| Some people are missing from the results | Their goal cells are empty, or the text is not in English and you used the built-in checker. |
+| An analysis stopped halfway | Choose "Continue". |
+| "An analysis is running in this workspace" | Wait for it, or stop it on the progress page. |
+| The app asks again who reads the goals | This is normal after you close or reload the page. The app never saves your Anthropic key. |
+| "Anthropic rejected this API key" | Check the key at console.anthropic.com, or use the built-in checker. |
+| "The model ... is no longer available" | Set `SGAA_MODEL` to a current model (see [Settings](#settings)). Your key is probably fine. |
+
+---
+
+# Reference
 
 ## How scoring works
 
@@ -162,58 +323,65 @@ A person's scores are the average of their goals, weighted if every goal has a
 weight. Name, job title and seniority never affect a score. Whether a goal is
 achievable and right for the role is left to the manager.
 
-### Claude or the built-in checker?
+**Line of sight, for each goal**
 
-| | Claude | Built-in checker |
-|---|---|---|
-| Cost | Charged by Anthropic per use | Free |
-| Reads | Meaning, in any language | English words and common synonyms |
-| Main weakness | Needs a key and internet access | Misses links that are worded very differently |
-| What leaves your computer | Strategy and goal text, including the "It moves because" reasons. Names are not sent unless a goal contains one. Job title and department are sent only for coaching questions. | Nothing |
+| Label | Meaning |
+|---|---|
+| Translated | Its own words, or its owner's reason, show how it moves what is above |
+| Copied down | It repeats the goal above, with no target of its own |
+| Drifted | It names something above, but does not show how it moves it |
+| Unlinked | It connects to nothing |
+| Not checked | The text could not be read |
 
-### Checking it against people
+A goal reaches the strategy only when every step above it is Translated. An owner's reason is
+taken at their word, so check that you agree. These labels never change a score.
 
-Neither option has been checked against human raters yet. Until it has, treat
-scores as a first look.
-
-1. Analyse about 150 real goals, then open **Check it with two HR raters**.
-2. Download the rating sheet and send it to two HR partners. It has no names and no scores.
-3. Upload both finished sheets. At least 50 goals must be rated by both people.
-
-The app passes if the raters agree with each other (a kappa of 0.61 or more) and
-the app agrees with them about as well (within 0.10). Otherwise it tells you not
-to rely on the scores and lists where it went wrong.
+**The HR check** passes when the raters agree with each other (a kappa of 0.61 or more) and
+the app agrees with them about as well (within 0.10).
 
 ---
 
-## Quick start
+## Sharing it with others
 
-### Option A — Docker (recommended)
-
-Requires Docker with Docker Compose 2.24 or later.
-
-```bash
-git clone https://github.com/Kaizen74/Performance-Management.git
-cd Performance-Management
-docker compose -f deployment/docker/docker-compose.yml up --build
-```
-
-Then open **http://localhost** in your browser and create the first account.
-
-The app opens only on the computer that runs it. To share it, read
-[Deployment notes](#deployment-notes) first. The backend API is on http://localhost:8000 (interactive docs at
-http://localhost:8000/docs).
-
-To stop:
+You do not need this on your laptop. If managers should open the app themselves one day, your IT
+team can run it on a company server with Docker, which is free there:
 
 ```bash
-docker compose -f deployment/docker/docker-compose.yml down
+docker compose -f deployment/docker/docker-compose.yml up -d --build
 ```
 
-Accounts, goals and results are kept for next time. Adding `-v` to that command deletes
-them for good.
+That version asks people to sign in. The first person to open it becomes the administrator and
+adds the others. Editors see everything in a workspace. Managers see only the people who name
+them in the Manager column, so two managers who share a name need codes. IT also needs to:
 
-### Option B — Local development
+1. **Create the first account before opening it to anyone.**
+2. **Put HTTPS in front of it.** Without it, passwords and goals cross the network
+   unprotected. Point an HTTPS server on the same machine at `http://127.0.0.1:80` and have
+   it send `X-Forwarded-Proto: https`.
+3. **Keep the data on an encrypted disk, and back it up.** Goals and results are stored as
+   plain text in the `sgaa-data` volume. Adding `-v` to `docker compose down` deletes them.
+4. **Run one copy of the backend.** Two copies would not see each other's changes.
+
+If the administrator forgets their password, this prints a temporary one:
+
+```bash
+docker compose -f deployment/docker/docker-compose.yml exec backend python reset_password.py "NAME"
+```
+
+**Before using real employee goals**, get a legal and data-protection review. The app now
+keeps named people's goals and what was agreed about them. Decide who may see them, how
+long to keep them, and how employees are told. Goal scoring of identifiable employees may
+count as high-risk under the EU AI Act, so ask counsel before using it in EU countries.
+
+There is no single sign-on, and no log of who looked at what.
+
+---
+
+## For developers
+
+PROJECT_STATE.md says where the project stands, and DECISIONS.md says why it is built this way.
+
+### Run it for development
 
 Requires **Python 3.11+** and **Node.js 18+**.
 
@@ -223,7 +391,7 @@ Requires **Python 3.11+** and **Node.js 18+**.
 cd Performance-Management
 python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 
 cd backend
 uvicorn main:app --reload --port 8000
@@ -240,9 +408,7 @@ npm run dev
 Open **http://localhost:3000**. Vite proxies `/api` to the backend on port 8000,
 so no CORS configuration is needed in development.
 
----
-
-## Configuration
+### Settings
 
 The app runs without any settings. To change one, copy the example file, edit it,
 and start the app again:
@@ -255,7 +421,7 @@ cp .env.example .env
 |---|---|---|
 | `USE_MOCK` | `true` | `true` lets people without a key use the built-in checker. `false` requires a key. |
 | `SGAA_MODEL` | not set | Adds another Claude model to the Setup screen and makes it the first choice. Use it when a newer Opus comes out. |
-| `SGAA_DATA` | `data` folder | Where accounts, goals and results are saved when you run without Docker. |
+| `SGAA_DATA` | `data` folder | Where goals and results are saved when developing. The laptop version always uses `AppData\Local\SGAA`. |
 | `SGAA_GRADES` | not set | Your own grade names, used only to filter results by seniority. `.env.example` shows the format. |
 
 Docker reads `.env` by itself. For local development, set the variable in the
@@ -277,9 +443,7 @@ and is not saved in either place.
 | Supported strategy formats | PDF, DOCX, PPTX, XLSX |
 | Supported goals-table formats | CSV, XLSX, XLS |
 
----
-
-## Verifying the build
+### Run the checks
 
 One command runs everything — backend tests, frontend type check, production build:
 
@@ -299,10 +463,11 @@ and made-up quotes must be rejected. If one fails, do not use the scores.
 ```
 tests/test_scoring_controls.py         known answers the scoring must get right
 tests/test_claude_client.py            the Claude path, against a stand-in server
+tests/test_laptop.py                   the double-click version, started for real
 tests/test_access.py                   logins, separate workspaces, background runs
 tests/test_reviews.py                  team reviews, team card, quarterly check
 tests/test_cascade.py                  line of sight: cases with known answers
-tests/test_frontend_contract.py        screens and server agree on fields, words and addresses
+tests/test_frontend_contract.py        screens, server and this guide agree
 tests/test_templates.py                the download templates, filled in and uploaded
 tests/test_benchmark.py                the check against two HR raters
 tests/test_alignment_analyzer.py       results format, coverage, batches
@@ -315,9 +480,7 @@ tests/test_no_private_files.py         no goals or strategy files in this public
 tests/test_api_routes.py               the whole journey, upload to export
 ```
 
----
-
-## API reference
+### API
 
 Base URL `/api`. Interactive documentation is served at `/docs`.
 
@@ -348,12 +511,15 @@ Base URL `/api`. Interactive documentation is served at `/docs`.
 Every route except the session routes needs a sign-in. With more than one workspace, name
 it in an `X-Workspace` header.
 
----
-
-## Project structure
+### Project structure
 
 ```
+Start SGAA.bat             starts the laptop version on Windows
+start.py                   sets up its parts, then runs backend/laptop.py
+tools/build_screens.py     rebuilds backend/screens; run it after changing frontend
 backend/
+  laptop.py                the whole app as one program, for one person
+  screens/                 the built screens the laptop version serves
   main.py                  FastAPI app and CORS
   api/routes.py            all HTTP endpoints
   processors/              PDF / DOCX / PPTX / XLSX / goals-table extraction
@@ -374,59 +540,11 @@ tests/                     test suite, no API key needed
 run_checks.sh              one-command quality gate
 ```
 
----
-
-## Keeping real files out of this repository
+### Keeping real files out of this repository
 
 This repository is public. Git ignores spreadsheets, PDFs, Word and PowerPoint files, and
 a test fails if one gets in. Neither can stop a file added through the GitHub website, so
 never upload one there. Keep real files outside this folder.
-
----
-
-## Deployment notes
-
-**On one computer** it is ready to trial as it is.
-
-**To share it with others**, your IT team needs to:
-
-1. **Create the first account before opening it to anyone.** Whoever gets there first
-   becomes the administrator.
-2. **Put HTTPS in front of it.** Without it, passwords and goals cross the network
-   unprotected. Point an HTTPS server on the same machine at `http://127.0.0.1:80` and have
-   it send `X-Forwarded-Proto: https`.
-3. **Keep the data on an encrypted disk, and back it up.** Goals and results are stored as
-   plain text. Passwords are scrambled, and Anthropic keys are never stored. In Docker the
-   data is in the `sgaa-data` volume; otherwise it is in the `data` folder.
-4. **Run one copy of the backend.** Two copies would not see each other's changes.
-
-**Before using real employee goals**, get a legal and data-protection review. The app now
-keeps named people's goals and what was agreed about them. Decide who may see them, how
-long to keep them, and how employees are told. Goal scoring of identifiable employees may
-count as high-risk under the EU AI Act, so ask counsel before using it in EU countries.
-
-There is no single sign-on, and no log of who looked at what.
-
----
-
-## Troubleshooting
-
-| What you see | What to do |
-|---|---|
-| "Anthropic rejected this API key" | Check the key at console.anthropic.com. You can carry on with the built-in checker. |
-| "The model ... is no longer available" | Set `SGAA_MODEL` to a current model in `.env` and restart. Your key is probably fine. |
-| "No KPIs or priorities were found in the strategy" | Upload a document that lists them, or use the strategy template. |
-| "The app server did not respond" | The backend is not running. Check `docker compose -f deployment/docker/docker-compose.yml logs backend`. |
-| "... could not be analysed and are missing from these results" | Their goal cells are empty, or the text is not English and you used the built-in checker. |
-| The administrator forgot their password | On the computer that runs the app: `docker compose -f deployment/docker/docker-compose.yml exec backend python reset_password.py NAME`. It prints a temporary password. |
-| A manager sees "Nobody in the goals file names ..." | Their name under **People and workspaces** must match the Manager column. |
-| "An analysis is running in this workspace" | Wait for it, or stop it on the progress page. Files cannot change under a run. |
-| An analysis stopped halfway | Press **Continue**. People already read are kept and are not charged for again. |
-| Many goals show "No link found" | Add keywords to the scorecard, or use Claude. Some goals really have no link. |
-| Scores changed after switching reader | Claude and the built-in checker find different links. Compare like with like. |
-| Docker says port 80 or 8000 is in use | Another program is using it. Stop that program and start again. |
-
----
 
 ## License
 

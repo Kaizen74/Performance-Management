@@ -8,6 +8,7 @@ Routes are plain functions rather than async ones. FastAPI runs those on a
 worker thread, so one person's large file does not freeze the server for others.
 """
 
+import gc
 import os
 import tempfile
 from typing import Callable, Optional
@@ -40,11 +41,15 @@ router = APIRouter()
 
 
 def _remove_file(path: str) -> None:
-    """Delete a temp export file once the response has been sent."""
-    try:
-        os.unlink(path)
-    except OSError:
-        pass
+    """Delete a temporary file. Windows refuses while anything still holds it open, so let go and try again."""
+    for _ in range(2):
+        try:
+            os.unlink(path)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            gc.collect()
 
 
 # Whether people without an API key may use the built-in checker.
@@ -90,7 +95,7 @@ def read_upload(file: UploadFile, kinds: tuple, read: Callable[[str], dict]) -> 
     extension = os.path.splitext(file.filename or '')[1].lower()
     if extension not in kinds:
         raise HTTPException(status_code=400, detail=f"Unsupported file type: {extension}. Use {', '.join(kinds)}.")
-    with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp:
+    with tempfile.NamedTemporaryFile(delete=False, prefix='sgaa_', suffix=extension) as tmp:
         tmp.write(file.file.read())
         path = tmp.name
     try:

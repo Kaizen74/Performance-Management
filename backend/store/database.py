@@ -148,11 +148,11 @@ class Database:
 
     # Sessions
 
-    def sign_in(self, username: str) -> str:
+    def sign_in(self, username: str, hours: float = SESSION_HOURS) -> str:
         token = secrets.token_urlsafe(32)
         with self._write() as db:
             db.execute('DELETE FROM sessions WHERE expires < ?', (time.time(),))
-            db.execute('INSERT INTO sessions VALUES (?, ?, ?)', (_token_key(token), username, time.time() + SESSION_HOURS * 3600))
+            db.execute('INSERT INTO sessions VALUES (?, ?, ?)', (_token_key(token), username, time.time() + hours * 3600))
         return token
 
     def signed_in(self, token: Optional[str]) -> Optional[Dict[str, Any]]:

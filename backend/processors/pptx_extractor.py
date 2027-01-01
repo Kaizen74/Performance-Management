@@ -3,7 +3,7 @@ PPTX Extractor Module
 Extracts text and structure from PowerPoint documents using markitdown.
 """
 
-import subprocess
+import importlib.util
 import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
@@ -28,22 +28,8 @@ class PPTXExtractor:
         self.pptx_module = None
 
     def _check_markitdown(self) -> bool:
-        """Check if markitdown is available."""
-        try:
-            result = subprocess.run(
-                ['python', '-m', 'markitdown', '--help'],
-                capture_output=True,
-                text=True,
-                timeout=10
-            )
-            return result.returncode == 0
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            # Try importing as a Python module
-            try:
-                from markitdown import MarkItDown
-                return True
-            except ImportError:
-                return False
+        """Check if markitdown is installed."""
+        return importlib.util.find_spec('markitdown') is not None
 
     def _import_pptx(self):
         """Lazy import of python-pptx."""
@@ -87,25 +73,8 @@ class PPTXExtractor:
             Extraction result dictionary
         """
         try:
-            # Try using markitdown as Python module first
-            try:
-                from markitdown import MarkItDown
-                md = MarkItDown()
-                result = md.convert(file_path)
-                markdown_text = result.text_content
-            except ImportError:
-                # Fall back to CLI
-                result = subprocess.run(
-                    ['python', '-m', 'markitdown', file_path],
-                    capture_output=True,
-                    text=True,
-                    timeout=60
-                )
-
-                if result.returncode != 0:
-                    raise ValueError(f"Markitdown error: {result.stderr}")
-
-                markdown_text = result.stdout
+            from markitdown import MarkItDown
+            markdown_text = MarkItDown().convert(file_path).text_content
 
             # Parse sections from markdown
             sections = self._parse_markdown_sections(markdown_text)
@@ -126,8 +95,6 @@ class PPTXExtractor:
                 }
             }
 
-        except subprocess.TimeoutExpired:
-            raise ValueError(f"Markitdown timed out processing: {file_path}")
         except Exception as e:
             raise ValueError(f"Failed to extract PPTX with markitdown: {str(e)}")
 

@@ -124,6 +124,13 @@ export function GoalsTableUploader() {
           </div>
         )}
 
+        {!uploadResult && goalDocuments.length > 0 && (
+          <p className="mb-6 text-sm text-slate-900 bg-brand-subtle border border-brand-primary rounded-lg px-4 py-3">
+            The goals of {goalDocuments.length} {goalDocuments.length === 1 ? 'person' : 'people'} are already here.
+            Choose Start Analysis to use them again, or upload a new file to replace them.
+          </p>
+        )}
+
         {!uploadResult && <TemplateLinks kind="goals" />}
 
         {/* Drop Zone - only show if no file uploaded yet */}

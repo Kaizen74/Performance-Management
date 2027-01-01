@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnalysisStep, useAnalysis } from '../contexts/AnalysisContext';
-import { CoverageBars } from './charts/CoverageBars';
+import { Legend, LINK_FILL, StrategyMap } from './charts/StrategyMap';
 import { ScoringNote } from './ScoringNote';
 import { PeopleList } from './PeopleList';
 import {
@@ -18,7 +18,7 @@ export function AlignmentDashboard() {
     strategicFramework,
     setCurrentStep,
     selectDocument,
-    calculateTier,
+    cascade,
   } = useAnalysis();
 
   // Seniority filter state
@@ -50,28 +50,24 @@ export function AlignmentDashboard() {
     (f) => f === 'all' || seniorityCounts[f] > 0
   );
 
-  const avgAlignment = average(analyses.map((a) => a.overallAlignmentScore));
   const avgQuality = average(analyses.map((a) => a.overallQualityScore));
   const avgCoherence = average(analyses.map((a) => a.coherenceIndex.score));
-  const overallTier = calculateTier(avgAlignment, avgQuality);
 
-  // A KPI counts as covered once, however many people's goals link to it
-  const linkedIds = new Set(analyses.flatMap((a) => a.goals.flatMap((g) => g.alignedObjectives)));
   const perspectives = strategicFramework?.strategicPerspectives;
-  const coverage = [
-    { perspective: 'Financial', objectives: perspectives?.financial.objectives },
-    { perspective: 'Customer', objectives: perspectives?.customer.objectives },
-    { perspective: 'Internal Process', objectives: perspectives?.internalProcess.objectives },
-    { perspective: 'Learning & Growth', objectives: perspectives?.learningGrowth.objectives },
-  ].map(({ perspective, objectives = [] }) => ({
-    perspective,
-    covered: objectives.filter((o) => linkedIds.has(o.id)).length,
-    total: objectives.length,
-  }));
+  const kpis = ([
+    ['Financial', perspectives?.financial], ['Customer', perspectives?.customer],
+    ['Internal Process', perspectives?.internalProcess], ['Learning & Growth', perspectives?.learningGrowth],
+  ] as const).flatMap(([perspective, found]) =>
+    (found?.objectives ?? []).map((o) => ({ id: o.id, name: o.objective, perspective })));
+  const linkedIds = new Set(analyses.flatMap((a) => a.goals.flatMap((g) => g.alignedObjectives)));
+  const covered = kpis.filter((k) => linkedIds.has(k.id)).length;
+  // Ownership is worked out for everyone together, so it is not shown for part of the group
+  const owners = new Map(
+    cascade?.recorded.roles && seniorityFilter === 'all' ? cascade.kpis.map((k) => [k.id, k.status] as const) : []);
 
   const allGoals = analyses.flatMap((a) => a.goals).filter((g) => g.assessed);
   const byLink = (['direct', 'partial', 'none'] as const).map((strength) => ({
-    ...LINK_LABELS[strength], count: allGoals.filter((g) => g.linkStrength === strength).length,
+    strength, ...LINK_LABELS[strength], count: allGoals.filter((g) => g.linkStrength === strength).length,
   }));
 
   const quadrants = countQuadrants(analyses);
@@ -126,108 +122,6 @@ export function AlignmentDashboard() {
           <ul className="mt-1">
             {failedAnalyses.map((a) => <li key={a.documentId}>{a.employeeContext?.employeeName || a.fileName}: {a.error}</li>)}
           </ul>
-        </div>
-      )}
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Employees</p>
-          <p className="text-3xl font-bold text-slate-900">{analyses.length}</p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Average Alignment</p>
-          <p className="text-3xl font-bold text-slate-900">{avgAlignment}</p>
-        </div>
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <p className="text-sm text-slate-500 mb-1">Average Goal Quality</p>
-          <p className="text-3xl font-bold text-slate-900">{avgQuality}</p>
-        </div>
-        <div
-          className={`
-            rounded-lg shadow-sm border p-6
-            ${overallTier.tier === 'high'
-              ? 'bg-teal-50 border-teal-200'
-              : overallTier.tier === 'moderate'
-              ? 'bg-amber-50 border-amber-200'
-              : 'bg-rose-50 border-rose-200'
-            }
-          `}
-        >
-          <p className="text-sm text-slate-500 mb-1">Overall</p>
-          <p
-            className={`
-              text-xl font-bold
-              ${overallTier.tier === 'high'
-                ? 'text-teal-700'
-                : overallTier.tier === 'moderate'
-                ? 'text-amber-700'
-                : 'text-rose-700'
-              }
-            `}
-          >
-            {overallTier.label}
-          </p>
-        </div>
-      </div>
-
-      <ScoringNote />
-
-      {/* Goals are counted here, not people, so nobody is put in a band */}
-      <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">Goals by link to the strategy</h3>
-        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {byLink.map(({ label, symbol, count }, i) => (
-            <div key={label}>
-              <div className="flex items-center justify-between mb-1 text-sm">
-                <dt className="text-slate-700"><span aria-hidden="true">{symbol} </span>{label}</dt>
-                <dd className="font-medium text-slate-900 tabular-nums">{count} of {allGoals.length}</dd>
-              </div>
-              <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden" aria-hidden="true">
-                <div
-                  className={`h-full rounded-full ${['bg-teal-500', 'bg-amber-400', 'bg-slate-400'][i]}`}
-                  style={{ width: `${(100 * count) / Math.max(allGoals.length, 1)}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      {/* Portfolio Coherence Summary */}
-      {totalGoals > 0 && (
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 mb-4">
-            <h3 className="text-lg font-semibold text-slate-900">Portfolio Strategy Coherence</h3>
-            <p className="text-slate-700">
-              <span className="text-2xl font-bold text-slate-900 tabular-nums">{avgCoherence}</span> out of 100.{' '}
-              {coherenceVerdict(avgCoherence)}
-            </p>
-          </div>
-
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {QUADRANTS.map(({ key, plural: name, meaning, style }) => (
-              <div key={key} className={`border rounded-lg p-4 ${style}`}>
-                <dt className="text-sm font-medium">{name}</dt>
-                <dd className="text-2xl font-bold tabular-nums">
-                  {quadrants[key]}
-                  <span className="text-sm font-normal"> of {totalGoals}</span>
-                </dd>
-                <dd className="text-xs mt-1">{meaning}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <h4 className="text-sm font-semibold text-slate-900 mt-6 mb-2">Next steps</h4>
-          {actions.length > 0 ? (
-            <ol className="text-sm text-slate-700 space-y-1 list-decimal pl-5">
-              {actions.map((action) => <li key={String(action)}>{action}</li>)}
-            </ol>
-          ) : (
-            <p className="text-sm text-slate-700">
-              No gaps were found in the wording. Check that each goal is realistic and right for the role.
-            </p>
-          )}
         </div>
       )}
 
@@ -295,13 +189,88 @@ export function AlignmentDashboard() {
         )}
       </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
-        <div className="lg:col-span-2"><CoverageBars data={coverage} /></div>
-        <div className="lg:col-span-3">
-          <PeopleList people={analyses} onOpen={handleSelectDocument} />
-        </div>
+      {/* The answer first. Goals are counted here, not people, so nobody is put in a band. */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <section className="lg:col-span-2 bg-white rounded-lg shadow-sm border border-slate-200 p-6" data-testid="goals-by-link">
+          <h2 className="text-lg font-semibold text-slate-900">Goals by link to the strategy</h2>
+          <p className="mt-3 text-slate-900">
+            <span className="text-5xl font-bold tracking-tight">{byLink[0].count}</span>
+            <span className="text-lg text-slate-700"> of {plural(allGoals.length, 'goal')} would move a KPI</span>
+          </p>
+          <div
+            role="img"
+            aria-label={byLink.map(({ label, count }) => `${label}: ${count}`).join(', ')}
+            className="flex gap-0.5 h-7 mt-5 mb-3"
+          >
+            {byLink.filter(({ count }) => count > 0).map(({ strength, label, count }) => (
+              <span
+                key={strength}
+                title={`${label}: ${count} of ${allGoals.length}`}
+                className={`rounded flex items-center px-2 text-sm font-medium ${strength === 'direct' ? 'text-white' : 'text-slate-900'}`}
+                style={{ background: LINK_FILL[strength], flexGrow: count, flexBasis: 0, minWidth: 6 }}
+              >
+                {count / allGoals.length > 0.06 && count}
+              </span>
+            ))}
+          </div>
+          <Legend strengths={['direct', 'partial', 'none']} />
+        </section>
+        <dl className="bg-white rounded-lg shadow-sm border border-slate-200 px-6 divide-y divide-slate-200">
+          {[
+            ['People', String(analyses.length)],
+            ['KPIs with at least one goal', `${covered} of ${kpis.length}`],
+            ['Average goal quality', `${avgQuality} out of 100`],
+          ].map(([label, value]) => (
+            <div key={label} className="py-4">
+              <dt className="text-sm text-slate-600">{label}</dt>
+              <dd className="text-2xl font-semibold text-slate-900">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
+
+      <StrategyMap kpis={kpis} people={analyses} owners={owners} onOpenPerson={handleSelectDocument} />
+
+      {/* Portfolio Coherence Summary */}
+      {totalGoals > 0 && (
+        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 mb-4">
+            <h3 className="text-lg font-semibold text-slate-900">Portfolio Strategy Coherence</h3>
+            <p className="text-slate-700">
+              <span className="text-2xl font-bold text-slate-900 tabular-nums">{avgCoherence}</span> out of 100.{' '}
+              {coherenceVerdict(avgCoherence)}
+            </p>
+          </div>
+
+          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {QUADRANTS.map(({ key, plural: name, meaning, style }) => (
+              <div key={key} className={`border rounded-lg p-4 ${style}`}>
+                <dt className="text-sm font-medium">{name}</dt>
+                <dd className="text-2xl font-bold tabular-nums">
+                  {quadrants[key]}
+                  <span className="text-sm font-normal"> of {totalGoals}</span>
+                </dd>
+                <dd className="text-xs mt-1">{meaning}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <h4 className="text-sm font-semibold text-slate-900 mt-6 mb-2">Next steps</h4>
+          {actions.length > 0 ? (
+            <ol className="text-sm text-slate-700 space-y-1 list-decimal pl-5">
+              {actions.map((action) => <li key={String(action)}>{action}</li>)}
+            </ol>
+          ) : (
+            <p className="text-sm text-slate-700">
+              No gaps were found in the wording. Check that each goal is realistic and right for the role.
+            </p>
+          )}
+        </div>
+      )}
+
+      <PeopleList people={analyses} onOpen={handleSelectDocument} />
+
+      <ScoringNote />
 
       <nav aria-label="What to do with these results" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {NEXT.map(({ step, title, text }) => (
