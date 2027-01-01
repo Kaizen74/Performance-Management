@@ -6,6 +6,14 @@ accidental.
 
 ---
 
+## 2027-01-01 (after Phase 2)
+
+**The repository stays public, so documents are blocked from it.**
+The owner chose to keep it public. Git ignores every spreadsheet and document type except
+four made-up test files, and a test fails if one is added anyway.
+
+---
+
 ## 2027-01-01 (Phase 2)
 
 **Line of sight never changes a score.**

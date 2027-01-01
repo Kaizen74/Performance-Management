@@ -255,6 +255,7 @@ tests/test_strategy_synthesizer.py     reading strategies, company or department
 tests/test_goals_table_processor.py    reading HR tables, seniority
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
 tests/test_excel_export.py             Excel and PDF reports
+tests/test_no_private_files.py         no goals or strategy files in this public repository
 tests/test_api_routes.py               the whole journey, upload to export
 ```
 
@@ -310,6 +311,14 @@ deployment/
 tests/                     test suite, no API key needed
 run_checks.sh              one-command quality gate
 ```
+
+---
+
+## Keeping real files out of this repository
+
+This repository is public. Git ignores spreadsheets, PDFs, Word and PowerPoint files, and
+a test fails if one gets in. Neither can stop a file added through the GitHub website, so
+never upload one there. Keep real files outside this folder.
 
 ---
 
