@@ -13,13 +13,14 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-    PageBreak, Image, KeepTogether
+    PageBreak, CondPageBreak
 )
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from xml.sax.saxutils import escape
 
 from scoring.rubric import plural
 
+from .pdf_charts import headline, kpi_bars, strategy_map, team_map
 from .notes import ADVISORY, KPI_LABELS, LINK_LABELS, STEP_LABELS, how_scored, link_counts
 
 
@@ -74,6 +75,7 @@ class PDFExportEngine:
         self.results = analysis_results
         self.coaching = coaching or {}
         self.cascade = cascade
+        self.map = strategy_map(strategic_framework, analysis_results)
         self.styles = getSampleStyleSheet()
         self._setup_styles()
 
@@ -149,6 +151,10 @@ class PDFExportEngine:
         story.extend(self._create_executive_summary())
         story.append(PageBreak())
 
+        # The pictures on the results page
+        story.extend(self._create_strategy_map())
+        story.append(PageBreak())
+
         # Strategic framework summary
         story.extend(self._create_framework_summary())
         story.append(PageBreak())
@@ -222,52 +228,18 @@ class PDFExportEngine:
 
         valid_results = [r for r in self.results if 'error' not in r]
 
-        # Key metrics
-        if valid_results:
-            avg_alignment = sum(r.get('overallAlignmentScore', 0) for r in valid_results) / len(valid_results)
-            avg_quality = sum(r.get('overallQualityScore', 0) for r in valid_results) / len(valid_results)
-        else:
-            avg_alignment = avg_quality = 0
-
-        metrics_data = [
-            ['Metric', 'Value'],
-            ['Total Employees Analyzed', str(len(self.results))],
-            ['Average Alignment Score', f"{avg_alignment:.1f}"],
-            ['Average Goal Quality Score', f"{avg_quality:.1f}"],
-        ]
-
-        metrics_table = Table(metrics_data, colWidths=[3*inch, 2*inch])
-        metrics_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-            ('TOPPADDING', (0, 0), (-1, -1), 8),
-            ('GRID', (0, 0), (-1, -1), 1, colors.gray),
+        quality = [r.get('overallQualityScore', 0) for r in valid_results]
+        covered = sum(bool(k['direct'] + k['partial']) for k in self.map['kpis'])
+        elements.append(Paragraph("Goals by link to the strategy", self.styles['SubSection']))
+        elements.extend(headline(link_counts(self.results), [
+            ('People', len(valid_results)),
+            ('KPIs with at least one goal', f"{covered} of {len(self.map['kpis'])}"),
+            ('Average goal quality', f'{int(sum(quality) / len(quality) + 0.5) if quality else 0} out of 100'),
         ]))
-        elements.append(metrics_table)
         elements.append(Spacer(1, 0.15*inch))
         elements.append(Paragraph(how_scored(self.results), self.styles['SmallText']))
         elements.append(Paragraph(ADVISORY, self.styles['SmallText']))
-
-        elements.append(Spacer(1, 0.3*inch))
-
-        elements.append(Paragraph("Goals by Link to the Strategy", self.styles['SubSection']))
-        link_table = Table([['Link', 'Goals'], *([label, str(count)] for label, count in link_counts(self.results).items())],
-                           colWidths=[3*inch, 1*inch])
-        link_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, -1), 10),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-            ('TOPPADDING', (0, 0), (-1, -1), 8),
-            ('GRID', (0, 0), (-1, -1), 1, colors.gray),
-        ]))
-        elements.append(link_table)
-        elements.append(Spacer(1, 0.3*inch))
+        elements.append(Spacer(1, 0.2*inch))
 
         # Key findings
         elements.append(Paragraph("Key Findings", self.styles['SubSection']))
@@ -276,6 +248,17 @@ class PDFExportEngine:
         for finding in findings:
             elements.append(Paragraph(f"- {finding}", self.styles['CustomBodyText']))
 
+        return elements
+
+    def _create_strategy_map(self) -> List:
+        """Which KPIs have goals behind them, and which teams those goals come from."""
+        cascade = self.cascade or {}
+        recorded = (cascade.get('recorded') or {}).get('roles')
+        owners = {k['id']: k['status'] for k in cascade['kpis']} if recorded else {}
+        elements = [Paragraph("Goals behind each KPI", self.styles['SectionHeader']), *kpi_bars(self.map, owners)]
+        if len(self.map['teams']) > 1 and any(k['direct'] + k['partial'] for k in self.map['kpis']):
+            title = Paragraph("Which teams serve which KPI", self.styles['SectionHeader'])
+            elements += [CondPageBreak(2.5*inch), title, *team_map(self.map)]
         return elements
 
     def _create_framework_summary(self) -> List:
@@ -609,15 +592,6 @@ class PDFExportEngine:
         if not valid_results:
             return ["No valid analyses to generate findings."]
 
-        # Average alignment
-        avg_alignment = sum(r.get('overallAlignmentScore', 0) for r in valid_results) / len(valid_results)
-        if avg_alignment >= 75:
-            findings.append(f"Most goals link directly to the strategy (average alignment {avg_alignment:.0f} out of 100)")
-        elif avg_alignment >= 50:
-            findings.append(f"Many goals link to the strategy only in part (average alignment {avg_alignment:.0f} out of 100)")
-        else:
-            findings.append(f"Few goals link to the strategy (average alignment {avg_alignment:.0f} out of 100)")
-
         unlinked = link_counts(valid_results)['No link found']
         if unlinked:
             findings.append(f"{plural(unlinked, 'goal has', 'goals have')} no link to the strategy in the wording")
@@ -628,7 +602,7 @@ class PDFExportEngine:
         if critical_gaps > 0:
             findings.append(f"{critical_gaps} of {len(objective_coverage)} strategic objectives have no goal linked to them")
 
-        return findings
+        return findings or ['Every goal links to the strategy, and every KPI has at least one goal']
 
     def _calculate_objective_coverage(self) -> Dict[str, Dict[str, Any]]:
         """Calculate coverage for each strategic objective."""

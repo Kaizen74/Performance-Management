@@ -89,6 +89,14 @@ they come from.
 
 ---
 
+## Charts in the PDF report
+
+The report now opens like the results page: how many goals would move a KPI, the goals behind each
+KPI, and which teams they come from. Numbers are printed beside every bar, so it also works in
+black and white. `tests/test_pdf_charts.py` fails if the screen and the report part ways.
+
+---
+
 ## Full mock test, and what it fixed
 
 The whole app was tested as a user would use it: every file type, the guide's steps, both readers,
@@ -132,8 +140,7 @@ and the Docker version.
    print correctly in the PDF. Excel is fine.
 5. **No frontend unit tests.** The screens are covered by type checking, the contract
    test, a production build and a scripted browser walk-through.
-6. **The PDF report has tables but no charts.** The results page on screen has both.
-7. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
+6. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
    otherwise identical long sentence, can still be called a copy.
 
 ---
