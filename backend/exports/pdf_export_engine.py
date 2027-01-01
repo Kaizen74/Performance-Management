@@ -4,6 +4,7 @@ Generates PDF reports from analysis results using ReportLab.
 """
 
 import os
+import re
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from reportlab.lib import colors
@@ -15,6 +16,27 @@ from reportlab.platypus import (
     PageBreak, Image, KeepTogether
 )
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+from xml.sax.saxutils import escape
+
+from scoring.rubric import plural
+
+from .notes import ADVISORY, how_scored
+
+
+def _text(value: Any, limit: int = 0) -> str:
+    """Text that is safe to print: shortened only if too long, with & and < made harmless."""
+    value = str(value or '').strip()
+    if limit and len(value) > limit:
+        value = value[:limit].rsplit(' ', 1)[0] + '...'
+    return escape(value)
+
+
+PERSPECTIVE_NAMES = {
+    'financial': 'Financial',
+    'customer': 'Customer',
+    'internalProcess': 'Internal Process',
+    'learningGrowth': 'Learning &amp; Growth',
+}
 
 
 class PDFExportEngine:
@@ -159,13 +181,13 @@ class PDFExportEngine:
 
         elements.append(Spacer(1, 0.5*inch))
 
-        org_name = self.framework.get('organizationalPurpose', {}).get('vision', 'Organization')[:50]
-        elements.append(Paragraph(
-            f"<b>Organization:</b> {org_name}...",
-            ParagraphStyle('CenterBody', parent=self.styles['CustomBodyText'], alignment=TA_CENTER)
-        ))
-
-        elements.append(Spacer(1, 0.3*inch))
+        vision = self.framework.get('organizationalPurpose', {}).get('vision')
+        if vision and not re.search(r'not (explicitly )?stated in', vision):
+            elements.append(Paragraph(
+                f"<b>Strategy:</b> {_text(vision, 120)}",
+                ParagraphStyle('CenterBody', parent=self.styles['CustomBodyText'], alignment=TA_CENTER)
+            ))
+            elements.append(Spacer(1, 0.3*inch))
 
         elements.append(Paragraph(
             f"<b>Report Date:</b> {datetime.now().strftime('%B %d, %Y')}",
@@ -173,7 +195,7 @@ class PDFExportEngine:
         ))
 
         elements.append(Paragraph(
-            f"<b>Documents Analyzed:</b> {len(self.results)}",
+            f"<b>Employees:</b> {len(self.results)}",
             ParagraphStyle('CenterBody', parent=self.styles['CustomBodyText'], alignment=TA_CENTER)
         ))
 
@@ -197,15 +219,15 @@ class PDFExportEngine:
         # Key metrics
         if valid_results:
             avg_alignment = sum(r.get('overallAlignmentScore', 0) for r in valid_results) / len(valid_results)
-            avg_impact = sum(r.get('overallImpactScore', 0) for r in valid_results) / len(valid_results)
+            avg_quality = sum(r.get('overallQualityScore', 0) for r in valid_results) / len(valid_results)
         else:
-            avg_alignment = avg_impact = 0
+            avg_alignment = avg_quality = 0
 
         metrics_data = [
             ['Metric', 'Value'],
             ['Total Employees Analyzed', str(len(self.results))],
             ['Average Alignment Score', f"{avg_alignment:.1f}"],
-            ['Average Impact Score', f"{avg_impact:.1f}"],
+            ['Average Goal Quality Score', f"{avg_quality:.1f}"],
         ]
 
         metrics_table = Table(metrics_data, colWidths=[3*inch, 2*inch])
@@ -220,6 +242,9 @@ class PDFExportEngine:
             ('GRID', (0, 0), (-1, -1), 1, colors.gray),
         ]))
         elements.append(metrics_table)
+        elements.append(Spacer(1, 0.15*inch))
+        elements.append(Paragraph(how_scored(self.results), self.styles['SmallText']))
+        elements.append(Paragraph(ADVISORY, self.styles['SmallText']))
 
         elements.append(Spacer(1, 0.3*inch))
 
@@ -229,8 +254,8 @@ class PDFExportEngine:
         tier_counts = {'High': 0, 'Moderate': 0, 'Low': 0}
         for result in valid_results:
             alignment = result.get('overallAlignmentScore', 0)
-            impact = result.get('overallImpactScore', 0)
-            composite = (alignment * 0.6) + (impact * 0.4)
+            quality = result.get('overallQualityScore', 0)
+            composite = (alignment * 0.6) + (quality * 0.4)
             if composite >= 80:
                 tier_counts['High'] += 1
             elif composite >= 50:
@@ -283,13 +308,13 @@ class PDFExportEngine:
         # Vision and Mission
         elements.append(Paragraph("Vision", self.styles['SubSection']))
         elements.append(Paragraph(
-            purpose.get('vision', 'Not specified')[:300],
+            _text(purpose.get('vision'), 300) or 'Not stated in the document',
             self.styles['CustomBodyText']
         ))
 
         elements.append(Paragraph("Mission", self.styles['SubSection']))
         elements.append(Paragraph(
-            purpose.get('mission', 'Not specified')[:300],
+            _text(purpose.get('mission'), 300) or 'Not stated in the document',
             self.styles['CustomBodyText']
         ))
 
@@ -297,19 +322,14 @@ class PDFExportEngine:
         elements.append(Paragraph("Strategic Perspectives (Balanced Scorecard)", self.styles['SubSection']))
 
         perspectives = self.framework.get('strategicPerspectives', {})
-        for p_name, display_name in [
-            ('financial', 'Financial'),
-            ('customer', 'Customer'),
-            ('internalProcess', 'Internal Process'),
-            ('learningGrowth', 'Learning & Growth')
-        ]:
+        for p_name, display_name in PERSPECTIVE_NAMES.items():
             p_data = perspectives.get(p_name, {})
             objectives = p_data.get('objectives', [])
 
-            elements.append(Paragraph(f"<b>{display_name}</b> ({len(objectives)} objectives)", self.styles['CustomBodyText']))
+            elements.append(Paragraph(f"<b>{display_name}</b> ({plural(len(objectives), 'objective')})", self.styles['CustomBodyText']))
 
             for obj in objectives[:3]:  # Show first 3
-                obj_text = f"  - {obj.get('id', '')}: {obj.get('objective', '')[:60]}..."
+                obj_text = f"  - {_text(obj.get('id'))}: {_text(obj.get('objective'), 90)}"
                 elements.append(Paragraph(obj_text, self.styles['SmallText']))
 
             if len(objectives) > 3:
@@ -324,7 +344,7 @@ class PDFExportEngine:
         elements.append(Paragraph("Individual Analysis Results", self.styles['SectionHeader']))
 
         # Summary table
-        table_data = [['Employee', 'Alignment', 'Impact', 'Tier']]
+        table_data = [['Employee', 'Alignment', 'Goal Quality', 'Band']]
 
         for result in self.results:
             if 'error' in result:
@@ -333,8 +353,8 @@ class PDFExportEngine:
             metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
             name = metadata.get('employeeName', result.get('fileName', 'Unknown'))[:25]
             alignment = result.get('overallAlignmentScore', 0)
-            impact = result.get('overallImpactScore', 0)
-            composite = (alignment * 0.6) + (impact * 0.4)
+            quality = result.get('overallQualityScore', 0)
+            composite = (alignment * 0.6) + (quality * 0.4)
 
             if composite >= 80:
                 tier = 'High'
@@ -343,7 +363,7 @@ class PDFExportEngine:
             else:
                 tier = 'Low'
 
-            table_data.append([name, str(alignment), str(impact), tier])
+            table_data.append([name, str(alignment), str(quality), tier])
 
         if len(table_data) > 1:
             summary_table = Table(table_data, colWidths=[3*inch, 1.2*inch, 1.2*inch, 1.2*inch])
@@ -382,13 +402,13 @@ class PDFExportEngine:
             elements.append(Paragraph("Critical Gaps (No Coverage)", self.styles['SubSection']))
             for obj_id, data in critical_gaps[:5]:
                 elements.append(Paragraph(
-                    f"- {obj_id}: {data['objective'][:60]}... ({data['perspective']})",
+                    f"- {_text(obj_id)}: {_text(data['objective'], 90)} ({PERSPECTIVE_NAMES[data['perspective']]})",
                     self.styles['CustomBodyText']
                 ))
             if len(critical_gaps) > 5:
                 elements.append(Paragraph(f"... and {len(critical_gaps) - 5} more", self.styles['SmallText']))
         else:
-            elements.append(Paragraph("No critical gaps identified - all strategic objectives have some coverage.", self.styles['CustomBodyText']))
+            elements.append(Paragraph("Every strategic objective has at least one goal linked to it.", self.styles['CustomBodyText']))
 
         return elements
 
@@ -444,20 +464,20 @@ class PDFExportEngine:
 
         avg_score = portfolio_coherence['avg_score']
         if avg_score >= 80:
-            verdict = "Highly Aligned"
+            verdict = "Mostly strategy-linked results"
             verdict_color = self.COLORS['high']
         elif avg_score >= 50:
-            verdict = "Operationally Weak"
+            verdict = "Linked, but light on results"
             verdict_color = self.COLORS['moderate']
         else:
-            verdict = "Strategic Drift"
+            verdict = "Weak link to the strategy"
             verdict_color = self.COLORS['low']
 
         coherence_data = [
             ['Metric', 'Value'],
-            ['Average Coherence Score', f"{avg_score}%"],
+            ['Average Coherence Score', f"{avg_score} out of 100"],
             ['Overall Assessment', verdict],
-            ['Documents Analyzed', str(portfolio_coherence['analyses_with_coherence'])],
+            ['Employees', str(portfolio_coherence['analyses_with_coherence'])],
             ['Total Goals Classified', str(total_goals)],
         ]
 
@@ -485,25 +505,25 @@ class PDFExportEngine:
                 'Strategic Drivers',
                 str(portfolio_coherence['total_strategic_drivers']),
                 f"{round((portfolio_coherence['total_strategic_drivers'] / max(total_goals, 1)) * 100)}%",
-                'High alignment + outcome-focused'
+                'Linked, states a result'
             ],
             [
                 'Busy Work Traps',
                 str(portfolio_coherence['total_busy_work']),
                 f"{round((portfolio_coherence['total_busy_work'] / max(total_goals, 1)) * 100)}%",
-                'Aligned but activity-focused'
+                'Linked, describes an activity'
             ],
             [
                 'Rogue Projects',
                 str(portfolio_coherence['total_rogue_projects']),
                 f"{round((portfolio_coherence['total_rogue_projects'] / max(total_goals, 1)) * 100)}%",
-                'Outcome-focused but misaligned'
+                'States a result, no link found'
             ],
             [
                 'Distractions',
                 str(portfolio_coherence['total_distractions']),
                 f"{round((portfolio_coherence['total_distractions'] / max(total_goals, 1)) * 100)}%",
-                'Low alignment + activity-focused'
+                'No link found, no result stated'
             ],
         ]
 
@@ -526,64 +546,31 @@ class PDFExportEngine:
 
         elements.append(Spacer(1, 0.3*inch))
 
-        # Executive Summary Narrative
-        elements.append(Paragraph("Executive Summary", self.styles['SubSection']))
+        elements.append(Paragraph("What This Shows", self.styles['SubSection']))
 
         strategic_pct = round((portfolio_coherence['total_strategic_drivers'] / max(total_goals, 1)) * 100)
 
-        if avg_score >= 80:
-            summary = f"Strong strategic execution posture. {strategic_pct}% of goals qualify as Strategic Drivers with clear outcome orientation and strategy linkage."
-        elif avg_score >= 50:
-            summary = f"Moderate strategic alignment with execution gaps. Only {strategic_pct}% of goals are Strategic Drivers. The remaining {100 - strategic_pct}% represent efficiency loss or strategic drift."
-        else:
-            summary = f"Critical strategic drift detected. Just {strategic_pct}% of goals drive strategic outcomes. The portfolio requires substantial revision to align with organizational priorities."
+        summary = (
+            f"{portfolio_coherence['total_strategic_drivers']} of {total_goals} goals ({strategic_pct}%) are linked to the "
+            f"strategy and state a result. {plural(portfolio_coherence['total_busy_work'], 'is', 'are')} linked but without a result, "
+            f"{plural(portfolio_coherence['total_rogue_projects'], 'states', 'state')} a result with no link we could find, and "
+            f"{plural(portfolio_coherence['total_distractions'], 'has', 'have')} neither."
+        )
 
         elements.append(Paragraph(summary, self.styles['CustomBodyText']))
 
         elements.append(Spacer(1, 0.2*inch))
 
-        # Risk Analysis
-        risks = []
-        if portfolio_coherence['total_busy_work'] > 0:
-            busy_pct = round((portfolio_coherence['total_busy_work'] / max(total_goals, 1)) * 100)
-            risks.append(f"Busy Work Trap ({portfolio_coherence['total_busy_work']} goals, {busy_pct}%): Goals show strategic intent but measure activities instead of outcomes.")
-
-        if portfolio_coherence['total_rogue_projects'] > 0:
-            rogue_pct = round((portfolio_coherence['total_rogue_projects'] / max(total_goals, 1)) * 100)
-            risks.append(f"Rogue Projects ({portfolio_coherence['total_rogue_projects']} goals, {rogue_pct}%): Well-formed outcome goals that don't connect to current strategy.")
-
-        if portfolio_coherence['total_distractions'] > 0:
-            distraction_pct = round((portfolio_coherence['total_distractions'] / max(total_goals, 1)) * 100)
-            risks.append(f"Distractions ({portfolio_coherence['total_distractions']} goals, {distraction_pct}%): Neither outcome-focused nor strategically aligned.")
-
-        if risks:
-            elements.append(Paragraph("Risk Analysis", self.styles['SubSection']))
-            for risk in risks:
-                elements.append(Paragraph(f"• {risk}", self.styles['CustomBodyText']))
-
-        elements.append(Spacer(1, 0.2*inch))
-
-        # Priority Actions
-        elements.append(Paragraph("Priority Actions", self.styles['SubSection']))
+        elements.append(Paragraph("Next Steps", self.styles['SubSection']))
 
         actions = []
-        if portfolio_coherence['total_distractions'] > 0:
-            actions.append(f"Eliminate or redesign {portfolio_coherence['total_distractions']} distraction goal(s) that consume resources without strategic value")
-
-        if portfolio_coherence['total_busy_work'] > 2:
-            actions.append(f"Convert {portfolio_coherence['total_busy_work']} output-focused goals to outcome statements with measurable success criteria")
-
-        if portfolio_coherence['total_rogue_projects'] > 0:
-            actions.append(f"Anchor {portfolio_coherence['total_rogue_projects']} rogue project(s) to specific strategic themes or reconsider strategic priorities")
-
-        if avg_score < 70:
-            actions.append("Conduct goal-writing workshops focusing on the Rigor × Alignment framework")
-
-        if strategic_pct < 50:
-            actions.append(f"Target minimum 50% Strategic Drivers in next goal-setting cycle (currently {strategic_pct}%)")
-
+        if portfolio_coherence['total_busy_work'] > 0:
+            actions.append(f"Ask what result is expected from {plural(portfolio_coherence['total_busy_work'], 'goal')} that only name an activity")
+        unlinked = portfolio_coherence['total_rogue_projects'] + portfolio_coherence['total_distractions']
+        if unlinked > 0:
+            actions.append(f"Agree which KPI or priority {plural(unlinked, 'unlinked goal supports', 'unlinked goals support')}, or whether to drop them")
         if not actions:
-            actions.append("Continue maintaining strong strategic alignment across the portfolio")
+            actions.append("No gaps were found in the wording. Check that each goal is realistic and right for the role")
 
         for i, action in enumerate(actions, 1):
             elements.append(Paragraph(f"{i}. {action}", self.styles['CustomBodyText']))
@@ -597,7 +584,7 @@ class PDFExportEngine:
         elements.append(Paragraph("Recommendations Overview", self.styles['SectionHeader']))
 
         elements.append(Paragraph(
-            "The following recommendations have been generated to improve strategic alignment:",
+            "Suggested starting points for a conversation between manager and employee. Blanks in [brackets] are for them to fill in.",
             self.styles['CustomBodyText']
         ))
 
@@ -614,14 +601,11 @@ class PDFExportEngine:
             metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
             name = metadata.get('employeeName', result.get('fileName', 'Unknown'))
 
-            elements.append(Paragraph(f"<b>{name}</b>", self.styles['SubSection']))
+            elements.append(Paragraph(f"<b>{_text(name)}</b>", self.styles['SubSection']))
 
             for rec in doc_recs[:2]:  # Show first 2 recommendations per person
-                goal = rec.get('revisedGoal', {}).get('objective', '')[:80]
-                gain = rec.get('predictedAlignmentGain', 0)
                 elements.append(Paragraph(
-                    f"- {goal}... (Projected gain: +{gain} points)",
-                    self.styles['CustomBodyText']
+                    f"- {_text(rec.get('suggestedWording'))}", self.styles['CustomBodyText']
                 ))
 
         elements.append(Spacer(1, 0.3*inch))
@@ -643,26 +627,25 @@ class PDFExportEngine:
         # Average alignment
         avg_alignment = sum(r.get('overallAlignmentScore', 0) for r in valid_results) / len(valid_results)
         if avg_alignment >= 75:
-            findings.append(f"Overall strong strategic alignment (avg: {avg_alignment:.0f})")
+            findings.append(f"Most goals link directly to the strategy (average alignment {avg_alignment:.0f} out of 100)")
         elif avg_alignment >= 50:
-            findings.append(f"Moderate strategic alignment with room for improvement (avg: {avg_alignment:.0f})")
+            findings.append(f"Many goals link to the strategy only in part (average alignment {avg_alignment:.0f} out of 100)")
         else:
-            findings.append(f"Significant alignment gaps require attention (avg: {avg_alignment:.0f})")
+            findings.append(f"Few goals link to the strategy (average alignment {avg_alignment:.0f} out of 100)")
 
         # Tier distribution insight
         low_count = sum(
             1 for r in valid_results
-            if (r.get('overallAlignmentScore', 0) * 0.6 + r.get('overallImpactScore', 0) * 0.4) < 50
+            if (r.get('overallAlignmentScore', 0) * 0.6 + r.get('overallQualityScore', 0) * 0.4) < 50
         )
         if low_count > 0:
-            pct = (low_count / len(valid_results)) * 100
-            findings.append(f"{pct:.0f}% of employees require goal revision (Low tier)")
+            findings.append(f"{low_count} of {len(valid_results)} people have goals that need rework")
 
         # Coverage gaps
         objective_coverage = self._calculate_objective_coverage()
         critical_gaps = sum(1 for d in objective_coverage.values() if d['coverage_count'] == 0)
         if critical_gaps > 0:
-            findings.append(f"{critical_gaps} strategic objectives have no employee goal coverage")
+            findings.append(f"{critical_gaps} of {len(objective_coverage)} strategic objectives have no goal linked to them")
 
         return findings
 

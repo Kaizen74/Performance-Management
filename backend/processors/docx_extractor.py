@@ -3,10 +3,9 @@ DOCX Extractor Module
 Extracts text and structure from Word documents using pandoc (with python-docx fallback).
 """
 
-import subprocess
-import tempfile
-import os
 import re
+import shutil
+import subprocess
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
@@ -33,17 +32,13 @@ class DOCXExtractor:
             self._import_python_docx()
 
     def _check_pandoc(self) -> bool:
-        """Check if pandoc is available on the system."""
+        """Find pandoc: the copy installed with the app, or one on the system."""
         try:
-            result = subprocess.run(
-                ['pandoc', '--version'],
-                capture_output=True,
-                text=True,
-                timeout=10
-            )
-            return result.returncode == 0
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            return False
+            import pypandoc
+            self.pandoc = pypandoc.get_pandoc_path()
+        except (ImportError, OSError):
+            self.pandoc = shutil.which('pandoc')
+        return bool(self.pandoc)
 
     def _import_python_docx(self):
         """Lazy import of python-docx."""
@@ -84,7 +79,9 @@ class DOCXExtractor:
         try:
             # Use pandoc to convert DOCX to markdown (preserves structure)
             result = subprocess.run(
-                ['pandoc', '--track-changes=all', file_path, '-t', 'markdown'],
+                # wrap=none keeps each paragraph on one line, so a priority is never
+                # cut in half. Tracked changes are read as if accepted.
+                [self.pandoc, '--track-changes=accept', '--wrap=none', file_path, '-t', 'markdown'],
                 capture_output=True,
                 text=True,
                 timeout=60
@@ -265,9 +262,14 @@ class DOCXExtractor:
 
         return sections
 
+    @staticmethod
+    def _unescape(text: str) -> str:
+        """Pandoc writes '1\\.' and '\\>' for plain '1.' and '>'."""
+        return re.sub(r'\\([^\w\s])', r'\1', text)
+
     def _markdown_to_plain(self, markdown: str) -> str:
         """Convert markdown to plain text."""
-        text = markdown
+        text = self._unescape(markdown)
 
         # Remove heading markers
         text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
@@ -288,6 +290,8 @@ class DOCXExtractor:
 
     def _clean_markdown(self, text: str) -> str:
         """Remove common markdown artifacts from text."""
+        text = self._unescape(text)
+
         # Remove emphasis markers
         text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
         text = re.sub(r'\*(.+?)\*', r'\1', text)

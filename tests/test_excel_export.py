@@ -12,6 +12,8 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
+from analyzers import AlignmentAnalyzer, BuiltInAdviser, GoalRecommendationEngine
+from scoring import BuiltInChecker
 from exports.excel_export_engine import ExcelExportEngine, generate_excel_export
 from exports.pdf_export_engine import PDFExportEngine, generate_pdf_export
 
@@ -59,8 +61,16 @@ MOCK_FRAMEWORK = {
 }
 
 
+GOALS = [
+    "Reduce cost per unit by 15% by Q4 2027",
+    "Attend 5 customer meetings",
+    "Raise NPS from 62 to 70 by December 2027",
+    "Repaint 2 office doors",
+]
+
+
 def generate_mock_analysis_results(count: int = 5):
-    """Generate mock analysis results for testing.
+    """Real analyses of made-up goals, so these tests break if the exports and the scoring drift apart.
 
     Seniority values match the canonical set emitted by
     GoalsTableProcessor._infer_seniority, plus one blank to exercise the
@@ -73,115 +83,22 @@ def generate_mock_analysis_results(count: int = 5):
         '',  # no seniority recorded in the source upload
         'team leader',
     ]
-    results = []
-
-    for i in range(count):
-        results.append({
-            "documentId": f"doc-{i+1:03d}",
-            "fileName": f"employee_{i+1}_goals.docx",
-            "employeeMetadata": {
-                "employeeName": f"Employee {i+1}",
-                "jobTitle": f"Manager Level {i+1}",
-                "department": "Operations",
-                "seniorityLevel": seniority_levels[i % len(seniority_levels)]
-            },
-            "overallAlignmentScore": 60 + (i * 5) % 40,
-            "overallImpactScore": 55 + (i * 7) % 35,
-            "weightedCompositeScore": 58 + (i * 6) % 38,
-            "coherenceAssessment": {
-                "internalConsistency": 70 + i,
-                "logicalFlow": 65 + i,
-                "completeness": 60 + i,
-                "overallCoherence": 65 + i
-            },
-            "scoringBreakdown": {
-                "strategicImpact": {"raw": 70, "weighted": 21},
-                "alignmentBreadth": {"raw": 75, "weighted": 18.75},
-                "goalQuality": {"raw": 68, "weighted": 17},
-                "roleAppropriateness": {"raw": 72, "weighted": 18}
-            },
-            "goals": [
-                {
-                    "goalId": f"G{j+1}",
-                    "goalText": f"Goal {j+1}: Improve performance metric by 20%",
-                    "alignmentScore": 65 + j * 5,
-                    "impactScore": 60 + j * 4,
-                    "alignedObjectives": ["P1", "P3"] if j % 2 == 0 else ["F1", "C1"],
-                    "alignmentRationale": "Supports operational efficiency",
-                    "impactRationale": "Direct contribution to cost targets",
-                    "gaps": ["No direct link to sustainability"] if j % 3 == 0 else []
-                }
-                for j in range(4)
-            ],
-            "strategicCoverage": {
-                "financial": {"covered": 1, "total": 2, "percentage": 50.0},
-                "customer": {"covered": 1, "total": 2, "percentage": 50.0},
-                "process": {"covered": 2, "total": 3, "percentage": 66.7},
-                "learning": {"covered": 0, "total": 2, "percentage": 0.0}
-            },
-            "recommendations": [
-                "Add goals addressing learning perspective",
-                "Strengthen sustainability linkage"
-            ],
-            "coherenceIndex": {
-                "score": 65 + (i * 5) % 30,
-                "verdict": "Operationally Weak" if (65 + (i * 5) % 30) < 80 else "Highly Aligned",
-                "totalPoints": 175 + i * 10,
-                "maxPossiblePoints": 200,
-                "quadrantDistribution": {
-                    "Strategic Driver": 1 + (i % 2),
-                    "Busy Work Trap": 1 if i % 3 == 0 else 0,
-                    "Rogue Project": 1 if i % 4 == 0 else 0,
-                    "Distraction": 1 if i % 5 == 0 else 0,
-                },
-                "pillarCoverage": {
-                    "totalPillars": 4,
-                    "coveredPillars": ["Process", "Learning"],
-                    "uncoveredPillars": ["Financial", "Customer"],
-                    "coveragePercentage": 50,
-                }
-            }
-        })
-
-    return results
+    documents = [{
+        'fileName': f'employee_{i + 1}_goals.docx',
+        'extractedText': 'goals',
+        'employeeMetadata': {
+            'employeeName': f'Employee {i + 1}', 'jobTitle': f'Manager Level {i + 1}',
+            'department': 'Operations', 'seniorityLevel': seniority_levels[i % len(seniority_levels)],
+            'goalsWithWeights': [{'goalText': GOALS[(i + j) % 4]} for j in range(3)],
+        },
+    } for i in range(count)]
+    return AlignmentAnalyzer(MOCK_FRAMEWORK, claude_client=BuiltInChecker()).analyze_batch(documents)
 
 
 def generate_mock_recommendations(results):
-    """Generate mock recommendations for testing."""
-    recommendations = {}
-
-    for result in results:
-        doc_id = result['documentId']
-        recommendations[doc_id] = {
-            "documentId": doc_id,
-            "employeeMetadata": result.get("employeeMetadata", {}),
-            "recommendations": [
-                {
-                    "recommendationId": f"R{i+1}",
-                    "revisedGoal": {
-                        "objective": f"Revised goal {i+1}: Achieve 25% improvement in key metric",
-                        "keyResults": ["KR1", "KR2"],
-                        "timeline": "Q2 2025",
-                        "metrics": ["Efficiency", "Quality"]
-                    },
-                    "strategicLinkages": ["P1", "L1"] if i % 2 == 0 else ["F1", "C1"],
-                    "predictedAlignmentGain": 10 + i * 2,
-                    "roleAppropriatenessJustification": "Appropriate for seniority level",
-                    "evidence": {
-                        "source": "Industry best practices",
-                        "finding": "Similar organizations achieve better alignment",
-                        "url": "https://example.com/research"
-                    },
-                    "implementationNotes": "Requires cross-functional coordination"
-                }
-                for i in range(5)
-            ],
-            "projectedNewAlignmentScore": result.get("overallAlignmentScore", 70) + 15,
-            "projectedNewImpactScore": result.get("overallImpactScore", 65) + 12,
-            "projectedNewCoherenceScore": 80
-        }
-
-    return recommendations
+    """Suggestions for those analyses, keyed by document."""
+    engine = GoalRecommendationEngine(claude_client=BuiltInAdviser())
+    return {r['documentId']: engine.generate_recommendations(MOCK_FRAMEWORK, r) for r in results}
 
 
 class TestExcelExportEngine:
@@ -233,7 +150,8 @@ class TestExcelExportEngine:
                 "Employee Details",
                 "Alignment Matrix",
                 "Recommendations",
-                "Gap Analysis"
+                "Gap Analysis",
+                "Goal Evidence"
             ]
 
             for sheet_name in expected_sheets:
@@ -262,7 +180,9 @@ class TestExcelExportEngine:
             assert ws['E1'].value == "Alignment Score"
             assert ws['J1'].value == "Tier"
             assert ws['O1'].value == "Proposed Adjustment 1"
-            assert ws['T1'].value == "Projected New Score"
+            assert ws['F1'].value == "Goal Quality Score"
+            # Predicted scores were invented, so the column is gone
+            assert not any('Projected' in str(c.value) for c in ws[1])
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
@@ -357,10 +277,12 @@ class TestExcelExportEngine:
 
             # Check headers
             assert ws['A1'].value == "Employee Name"
-            assert ws['D1'].value == "Revised Goal"
+            assert ws['D1'].value == "Original Goal"
+            assert ws['F1'].value.startswith("Suggested Wording")
 
-            # Should have data rows (3 employees x 5 recommendations each = 15 rows + header)
-            assert ws.max_row >= 4  # At least header + some data
+            expected = sum(len(r['recommendations']) for r in recommendations.values())
+            assert expected > 0
+            assert ws.max_row == expected + 1
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
@@ -463,6 +385,75 @@ class TestExcelExportEngine:
         finally:
             if os.path.exists(output_path):
                 os.unlink(output_path)
+
+
+class TestExportContent:
+    """What the reports say has to match what was scored."""
+
+    def _workbook(self, results):
+        from openpyxl import load_workbook
+        path = generate_excel_export(MOCK_FRAMEWORK, results, generate_mock_recommendations(results))
+        try:
+            return load_workbook(path)
+        finally:
+            os.unlink(path)
+
+    def _pdf_text(self, results, recommendations=None):
+        import pdfplumber
+        path = generate_pdf_export(MOCK_FRAMEWORK, results, recommendations)
+        try:
+            with pdfplumber.open(path) as pdf:
+                return '\n'.join(page.extract_text() or '' for page in pdf.pages)
+        finally:
+            os.unlink(path)
+
+    def test_evidence_sheet_lists_every_goal_with_its_quotes(self):
+        results = generate_mock_analysis_results(4)
+        rows = list(self._workbook(results)['Goal Evidence'].iter_rows(min_row=2, values_only=True))
+        goals = [g for r in results for g in r['goals']]
+        assert [r[1] for r in rows] == [g['goalText'] for g in goals]
+        for row, goal in zip(rows, goals):
+            if goal['links']:
+                assert row[3] in ('Direct', 'Partial')
+                assert row[5] == goal['links'][0]['goalQuote']
+                assert row[6] == goal['links'][0]['strategyQuote']
+            else:
+                assert row[3] == 'No link found'
+
+    def test_text_starting_with_equals_is_not_a_formula(self):
+        results = generate_mock_analysis_results(1)
+        results[0]['goals'][0]['goalText'] = '=1+1'
+        cell = self._workbook(results)['Goal Evidence']['B2']
+        assert cell.value == '=1+1' and cell.data_type == 's'
+
+    def test_coverage_counts_each_kpi_once(self):
+        """Five people on one KPI is still one KPI covered."""
+        results = generate_mock_analysis_results(5)
+        linked = {i for r in results for g in r['goals'] for i in g['alignedObjectives']}
+        stats = ExcelExportEngine(MOCK_FRAMEWORK, results)._calculate_perspective_coverage()
+        assert sum(covered for covered, _ in stats.values()) == len(linked)
+        assert sum(total for _, total in stats.values()) == 9
+
+    def test_both_reports_say_how_scores_were_made_and_what_they_are_not(self):
+        results = generate_mock_analysis_results(3)
+        summary = self._workbook(results)['Executive Summary']
+        sheet_text = ' '.join(str(c.value) for row in summary for c in row if c.value)
+        pdf_text = ' '.join(self._pdf_text(results).split())
+        for text in (sheet_text, pdf_text):
+            assert 'built-in checker' in text
+            assert 'should not be used for ratings, pay or promotion' in text
+
+    def test_pdf_prints_special_characters(self):
+        """An "&" or "<" in a name or goal used to be read as formatting."""
+        results = generate_mock_analysis_results(2)
+        results[1]['employeeContext']['employeeName'] = 'A & B <Ops>'
+        text = self._pdf_text(results, generate_mock_recommendations(results))
+        assert 'A & B <Ops>' in text
+
+    def test_pdf_has_no_predicted_scores(self):
+        results = generate_mock_analysis_results(3)
+        text = self._pdf_text(results, generate_mock_recommendations(results)).lower()
+        assert 'projected' not in text and 'impact' not in text
 
 
 class TestPDFExportEngine:

@@ -121,7 +121,10 @@ class DocumentProcessor:
             }
         )
 
-        return asdict(processed)
+        document = asdict(processed)
+        if extraction_result.get('tables'):
+            document['tables'] = extraction_result['tables']
+        return document
 
     def extract_batch(
         self,

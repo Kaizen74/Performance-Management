@@ -10,6 +10,8 @@ from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 from datetime import datetime
 
+from scoring.goals import split_cell
+
 
 @dataclass
 class EmployeeGoalRecord:
@@ -665,8 +667,13 @@ class GoalsTableProcessor:
                     'weight': weight,
                     'category': category
                 }
-                goals.append(goal)
-                return goals
+                if titles:
+                    # The KPI has a name, so a numbered list under it describes one KPI
+                    return [goal]
+                return [
+                    {**goal, 'goalText': text, 'weight': f'{share:g}' if share else weight}
+                    for text, share in split_cell(goal_text, weight)
+                ]
 
         # FALLBACK 1: If we have goal description columns, use them as primary goal text
         if desc_cols:

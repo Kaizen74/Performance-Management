@@ -11,7 +11,7 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
-from analyzers.strategy_synthesizer import StrategySynthesizer, MockClaudeClient
+from analyzers.strategy_synthesizer import StrategySynthesizer, BuiltInStrategyReader
 
 
 # Mock strategy document content
@@ -43,7 +43,7 @@ class TestStrategySynthesizer:
     def setup(self):
         """Set up test fixtures."""
         # Use mock client for testing
-        self.mock_client = MockClaudeClient()
+        self.mock_client = BuiltInStrategyReader()
         self.synthesizer = StrategySynthesizer(claude_client=self.mock_client)
 
     def test_synthesizer_initialization(self):
@@ -98,7 +98,7 @@ class TestStrategySynthesizer:
         print(f"Purpose extraction passed: {len(purpose['values'])} values")
 
     def test_bsc_perspectives_populated(self):
-        """Test that all BSC perspectives have objectives."""
+        """Every perspective is present, and holds only what the document says."""
         documents = [{
             'extractedText': MOCK_STRATEGY_CONTENT,
             'structuredSections': []
@@ -112,17 +112,14 @@ class TestStrategySynthesizer:
         for perspective in required_perspectives:
             assert perspective in perspectives, f"Missing perspective: {perspective}"
             assert 'objectives' in perspectives[perspective]
-            objectives = perspectives[perspective]['objectives']
-            assert len(objectives) > 0, f"No objectives in {perspective} perspective"
 
         # Count total objectives
         total_objectives = sum(
             len(perspectives[p]['objectives'])
             for p in required_perspectives
         )
-        # The fixture contains 5 strategic priorities; the parser extracts
-        # real document content (plus defaults for uncovered perspectives)
-        assert total_objectives >= 5, f"Expected at least 5 objectives, got {total_objectives}"
+        # The fixture states exactly 5 priorities. None are added as filler.
+        assert total_objectives == 5, f"Expected the document's 5 priorities, got {total_objectives}"
 
         print(f"BSC perspectives populated: {total_objectives} total objectives")
 
@@ -326,18 +323,12 @@ class TestStrategySynthesizer:
         print(f"Retrieved {len(ids)} objective IDs")
 
 
-class TestMockClaudeClient:
-    """Test the mock client for testing infrastructure."""
+class TestBuiltInStrategyReader:
+    """The reader used when there is no API key."""
 
-    def test_mock_client_initialization(self):
-        """Test mock client initializes correctly."""
-        client = MockClaudeClient()
-        assert client is not None
-        assert client.api_key == "mock-key"
-
-    def test_mock_analyze_strategy(self):
-        """Test mock strategy analysis returns valid structure."""
-        client = MockClaudeClient()
+    def test_reader_returns_a_framework(self):
+        """The built-in reader returns the same structure Claude does."""
+        client = BuiltInStrategyReader()
         result = client.analyze_strategy("test content")
 
         assert 'organizationalPurpose' in result
@@ -345,63 +336,13 @@ class TestMockClaudeClient:
         assert 'strategicThemes' in result
         assert 'keyPerformanceRequirements' in result
 
-    def test_mock_connection_test(self):
-        """Test mock connection test."""
-        client = MockClaudeClient()
-        assert client.test_connection() is True
-
-
-def run_manual_tests():
-    """Run tests manually for debugging."""
-    print("=" * 60)
-    print("MILESTONE 2: Strategy Synthesizer Tests")
-    print("=" * 60)
-
-    mock_client = MockClaudeClient()
-    synthesizer = StrategySynthesizer(claude_client=mock_client)
-
-    documents = [{
-        'fileName': 'strategy.pdf',
-        'extractedText': MOCK_STRATEGY_CONTENT,
-        'structuredSections': []
-    }]
-
-    print("\n--- Testing Strategy Analysis ---")
-    result = synthesizer.analyze(documents)
-
-    print(f"\nVision: {result['organizationalPurpose']['vision'][:80]}...")
-    print(f"Mission: {result['organizationalPurpose']['mission'][:80]}...")
-    print(f"Values: {result['organizationalPurpose']['values']}")
-
-    counts = synthesizer.get_objective_count(result)
-    print(f"\nObjective Counts: {counts}")
-
-    print(f"\nStrategic Themes: {len(result['strategicThemes'])}")
-    for theme in result['strategicThemes']:
-        print(f"  - {theme['name']}: links {theme['linkedObjectives']}")
-
-    print(f"\nKey Performance Requirements: {len(result['keyPerformanceRequirements'])}")
-
-    # Validate cross-perspective linkages
-    validation = synthesizer.validate_cross_perspective_linkages(result)
-    print(f"\nCross-perspective validation: {validation['valid']}")
-    if validation['warnings']:
-        print(f"Warnings: {validation['warnings']}")
-
-    print("\n" + "=" * 60)
-    print("All manual tests completed!")
-
-
-if __name__ == '__main__':
-    run_manual_tests()
-
 
 class TestStrategyScopeDetection:
     """Regression tests: company-wide vs department/team strategy detection."""
 
     @pytest.fixture(autouse=True)
     def setup(self):
-        self.client = MockClaudeClient()
+        self.client = BuiltInStrategyReader()
 
     def test_company_wide_strategy_detected(self):
         result = self.client.analyze_strategy(MOCK_STRATEGY_CONTENT + "\nCorporate Strategy 2030\nOur Vision drives us.")

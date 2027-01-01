@@ -11,8 +11,8 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
-from analyzers.alignment_analyzer import AlignmentAnalyzer, MockAlignmentClient
-from analyzers.strategy_synthesizer import MockClaudeClient
+from analyzers.alignment_analyzer import AlignmentAnalyzer
+from scoring import BuiltInChecker
 
 
 # Mock goal document
@@ -82,7 +82,7 @@ class TestAlignmentAnalyzer:
     @pytest.fixture(autouse=True)
     def setup(self):
         """Set up test fixtures."""
-        self.mock_client = MockAlignmentClient()
+        self.mock_client = BuiltInChecker()
         self.analyzer = AlignmentAnalyzer(
             strategic_framework=MOCK_FRAMEWORK,
             claude_client=self.mock_client
@@ -109,7 +109,7 @@ class TestAlignmentAnalyzer:
         assert 'documentId' in result
         assert 'fileName' in result
         assert 'overallAlignmentScore' in result
-        assert 'overallImpactScore' in result
+        assert 'overallQualityScore' in result
         assert 'goals' in result
         assert 'strategicCoverage' in result
         assert 'recommendations' in result
@@ -128,12 +128,12 @@ class TestAlignmentAnalyzer:
 
         # Check overall scores
         assert 0 <= result['overallAlignmentScore'] <= 100
-        assert 0 <= result['overallImpactScore'] <= 100
+        assert 0 <= result['overallQualityScore'] <= 100
 
         # Check individual goal scores
         for goal in result['goals']:
             assert 0 <= goal['alignmentScore'] <= 100
-            assert 0 <= goal['impactScore'] <= 100
+            assert 0 <= goal['qualityScore'] <= 100
 
         print("Score range validation passed")
 
@@ -152,10 +152,11 @@ class TestAlignmentAnalyzer:
             assert 'goalId' in goal
             assert 'goalText' in goal
             assert 'alignmentScore' in goal
-            assert 'impactScore' in goal
+            assert 'qualityScore' in goal
             assert 'alignedObjectives' in goal
             assert 'alignmentRationale' in goal
-            assert 'impactRationale' in goal
+            assert 'links' in goal
+            assert 'criteria' in goal
             assert 'gaps' in goal
 
         print(f"Goal structure validation passed: {len(result['goals'])} goals")
@@ -196,25 +197,6 @@ class TestAlignmentAnalyzer:
             assert 0 <= coverage[perspective]['percentage'] <= 100
 
         print(f"Strategic coverage: {coverage}")
-
-    def test_tier_calculation(self):
-        """Test tier calculation based on scores."""
-        # High tier
-        tier = self.analyzer.calculate_tier(85, 80)
-        assert tier['tier'] == 'high'
-        assert tier['color'] == 'teal'
-
-        # Moderate tier
-        tier = self.analyzer.calculate_tier(60, 55)
-        assert tier['tier'] == 'moderate'
-        assert tier['color'] == 'amber'
-
-        # Low tier
-        tier = self.analyzer.calculate_tier(30, 25)
-        assert tier['tier'] == 'low'
-        assert tier['color'] == 'rose'
-
-        print("Tier calculation passed")
 
     def test_batch_analysis(self):
         """Test batch analysis of multiple documents."""
@@ -305,10 +287,10 @@ class TestAlignmentAnalyzer:
         assert 'totalDocuments' in summary
         assert 'validDocuments' in summary
         assert 'averageAlignmentScore' in summary
-        assert 'averageImpactScore' in summary
-        assert 'tierDistribution' in summary
-        assert 'topPerformers' in summary
-        assert 'needsAttention' in summary
+        assert 'averageQualityScore' in summary
+        assert summary['validDocuments'] == 2
+        # Goals are scored, people are not: nobody is listed as a "top performer"
+        assert 'topPerformers' not in summary and 'needsAttention' not in summary
 
         print(f"Portfolio summary: avg alignment {summary['averageAlignmentScore']}")
 
@@ -326,310 +308,3 @@ class TestAlignmentAnalyzer:
         assert 'goalCount' in result['metadata']
 
         print(f"Metadata: {result['metadata']}")
-
-
-class TestMockAlignmentClient:
-    """Test the mock client for testing infrastructure."""
-
-    def test_mock_client_initialization(self):
-        """Test mock client initializes correctly."""
-        client = MockAlignmentClient()
-        assert client is not None
-
-    def test_mock_analyze_alignment(self):
-        """Test mock alignment analysis returns valid structure."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(MOCK_FRAMEWORK, MOCK_GOAL_DOCUMENT)
-
-        assert 'overallAlignmentScore' in result
-        assert 'overallImpactScore' in result
-        assert 'goals' in result
-        assert 'recommendations' in result
-
-    def test_mock_goal_parsing(self):
-        """Test mock client parses goals from text."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(MOCK_FRAMEWORK, MOCK_GOAL_DOCUMENT)
-
-        assert len(result['goals']) >= 1
-        for goal in result['goals']:
-            assert 'goalId' in goal
-            assert 'goalText' in goal
-
-        print(f"Mock parsed {len(result['goals'])} goals")
-
-
-class TestTranslationQualityAssessment:
-    """Test the translation quality assessment for strategy translation."""
-
-    def test_strategic_contribution_test_poor(self):
-        """Test that copy-paste goals are detected for senior management."""
-        client = MockAlignmentClient()
-        client.vision = "To be the industry leader"
-        client.mission = "Delivering value"
-        client.theme_names = ["Operational Excellence", "Customer Focus"]
-
-        # Poor translation - generic BSC language without functional context
-        poor_goal = "Achieve company-wide revenue growth and ensure overall organizational success"
-
-        result = client._strategic_contribution_test(poor_goal, "VP Sales", "Sales")
-
-        assert result['testName'] == 'Strategic Contribution Test'
-        assert result['translationQuality'] == 'poor' or result['score'] < 50
-        assert result['genericPatternsFound'] >= 1
-        print(f"Copy-paste detection: {result['assessment'][:100]}...")
-
-    def test_strategic_contribution_test_excellent(self):
-        """Test that functionally contextualized goals pass for senior management."""
-        client = MockAlignmentClient()
-        client.vision = "To be the industry leader"
-        client.mission = "Delivering value"
-        client.theme_names = ["Operational Excellence", "Customer Focus"]
-
-        # Good translation - specific functional language
-        good_goal = "Increase pipeline conversion rate from 15% to 25% through improved deal qualification"
-
-        result = client._strategic_contribution_test(good_goal, "VP Sales", "Sales")
-
-        assert result['testName'] == 'Strategic Contribution Test'
-        assert result['translationQuality'] in ['excellent', 'moderate'] or result['score'] >= 60
-        print(f"Functional context detection: {result['assessment'][:100]}...")
-
-    def test_operational_driver_test_poor(self):
-        """Test that pass-through goals are detected for team leaders."""
-        client = MockAlignmentClient()
-
-        # Poor translation - just passing down pressure
-        poor_goal = "Hit 20% growth target and achieve sales quota for the team"
-
-        result = client._operational_driver_test(poor_goal, "Sales Manager", "Sales")
-
-        assert result['testName'] == 'Operational Driver Test'
-        assert result['passThruPatternsFound'] >= 1
-        print(f"Pass-through detection: {result['assessment'][:100]}...")
-
-    def test_operational_driver_test_excellent(self):
-        """Test that coachable goals pass for team leaders."""
-        client = MockAlignmentClient()
-
-        # Good translation - specific activities that can be coached
-        good_goal = "Secure 3 Premium Tier demos per rep per week with 40% conversion rate"
-
-        result = client._operational_driver_test(good_goal, "Sales Manager", "Sales")
-
-        assert result['testName'] == 'Operational Driver Test'
-        assert result['litmusTestPassed'] == True
-        assert result['translationQuality'] in ['excellent', 'good', 'moderate']
-        print(f"Coachable goal detection: {result['assessment'][:100]}...")
-
-    def test_shared_goal_trap_detected(self):
-        """Test that shared goals are flagged for handshake breakdown."""
-        client = MockAlignmentClient()
-
-        # Shared goal trap - too generic, applies to multiple departments
-        shared_goal = "Launch new product successfully and ensure project success"
-
-        result = client._shared_goal_trap_test(shared_goal, "Product")
-
-        assert result['testName'] == 'Shared Goal Trap Test'
-        assert result['isSharedGoalTrap'] == True
-        assert result['sharedPatternsFound'] >= 1
-        print(f"Shared goal trap: {result['assessment'][:100]}...")
-
-    def test_shared_goal_with_handshake(self):
-        """Test that shared goals with handshakes are accepted."""
-        client = MockAlignmentClient()
-
-        # Good handshake - specific deliverable for function
-        handshake_goal = "Deliver Gold Master code for new product by Q3 with all acceptance criteria met"
-
-        result = client._shared_goal_trap_test(handshake_goal, "Product")
-
-        assert result['testName'] == 'Shared Goal Trap Test'
-        assert result['isSharedGoalTrap'] == False
-        print(f"Handshake accepted: {result['assessment'][:100]}...")
-
-    def test_translation_quality_in_analysis(self):
-        """Test that translation quality is included in full analysis."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(
-            MOCK_FRAMEWORK,
-            "• Reduce customer churn by 15% through improved onboarding process",
-            employee_context={
-                'employeeName': 'Test User',
-                'jobTitle': 'VP Customer Success',
-                'seniorityLevel': 'senior management',
-                'department': 'Customer Success'
-            }
-        )
-
-        # Check that translation quality is in coherence index
-        assert 'coherenceIndex' in result
-        assert 'translationQualityAnalysis' in result['coherenceIndex']
-
-        translation_analysis = result['coherenceIndex']['translationQualityAnalysis']
-        assert 'averageScore' in translation_analysis
-        assert 'verdict' in translation_analysis
-
-        print(f"Translation quality in analysis: {translation_analysis['verdict']}")
-
-    def test_translation_quality_per_goal(self):
-        """Test that each goal has translation quality assessment."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(
-            MOCK_FRAMEWORK,
-            "• Increase pipeline conversion through better qualification",
-            employee_context={
-                'employeeName': 'Test User',
-                'jobTitle': 'Sales Manager',
-                'seniorityLevel': 'team leader',
-                'department': 'Sales'
-            }
-        )
-
-        assert len(result['goals']) >= 1
-        for goal in result['goals']:
-            assert 'translationQualityAssessment' in goal
-            tqa = goal['translationQualityAssessment']
-            assert 'seniorityTestResult' in tqa
-            assert 'sharedGoalTrapCheck' in tqa
-            assert 'overallTranslationQuality' in tqa
-
-        print(f"Per-goal translation quality included for {len(result['goals'])} goals")
-
-    def test_alignment_score_quadrant_synchronization(self):
-        """Test that alignment score and quadrant classification are synchronized."""
-        client = MockAlignmentClient()
-
-        # High alignment goal should be classified as aligned
-        result = client.analyze_goal_alignment(
-            MOCK_FRAMEWORK,
-            "• Reduce customer churn by 15% through improved onboarding experience",
-            employee_context={
-                'employeeName': 'Test User',
-                'jobTitle': 'VP Customer Success',
-                'seniorityLevel': 'senior management',
-                'department': 'Customer Success'
-            }
-        )
-
-        assert len(result['goals']) >= 1
-        for goal in result['goals']:
-            alignment_score = goal.get('alignmentScore', 0)
-            quadrant = goal.get('quadrantClassification', {})
-
-            # If alignment score is high, quadrant should reflect alignment
-            if alignment_score >= 65:
-                assert quadrant.get('alignmentCheck', {}).get('isAligned') == True, \
-                    f"High alignment score ({alignment_score}) should result in aligned quadrant"
-
-            # If alignment score is low, should not be Strategic Driver
-            if alignment_score < 35:
-                assert quadrant.get('quadrant') != 'Strategic Driver', \
-                    f"Low alignment score ({alignment_score}) should not be Strategic Driver"
-
-        print(f"Alignment-quadrant synchronization verified")
-
-    def test_original_rationale_preserved(self):
-        """Test that original alignment rationale is not overwritten."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(
-            MOCK_FRAMEWORK,
-            "• Increase pipeline conversion through better qualification",
-            employee_context={
-                'employeeName': 'Test User',
-                'jobTitle': 'Sales Manager',
-                'seniorityLevel': 'team leader',
-                'department': 'Sales'
-            }
-        )
-
-        for goal in result['goals']:
-            # Original rationale should exist
-            assert 'alignmentRationale' in goal
-            assert len(goal['alignmentRationale']) > 0
-
-            # Quadrant rationale should be separate
-            assert 'quadrantRationale' in goal
-            assert len(goal['quadrantRationale']) > 0
-
-            # They should be different (quadrant uses different format)
-            # Original rationale should not start with quadrant keywords
-            original = goal['alignmentRationale']
-            quadrant_r = goal['quadrantRationale']
-            assert original != quadrant_r or (original == quadrant_r and 'ALIGNMENT' in original)
-
-        print("Original rationale preserved, quadrant rationale added separately")
-
-    def test_translation_penalty_applied(self):
-        """Test that poor translation quality applies penalty to quadrant points."""
-        client = MockAlignmentClient()
-
-        # A goal with poor translation should have penalty applied
-        poor_goal = "Achieve company-wide organizational transformation and ensure overall success"
-
-        # Simulate the goal going through the full analysis
-        result = client.analyze_goal_alignment(
-            MOCK_FRAMEWORK,
-            f"• {poor_goal}",
-            employee_context={
-                'employeeName': 'Test User',
-                'jobTitle': 'VP Operations',
-                'seniorityLevel': 'senior management',
-                'department': 'Operations'
-            }
-        )
-
-        for goal in result['goals']:
-            quadrant = goal.get('quadrantClassification', {})
-            # If translation penalty was applied, it should be tracked
-            if 'translationPenalty' in quadrant:
-                base_points = quadrant.get('basePoints', 0)
-                actual_points = quadrant.get('points', 0)
-                penalty = quadrant.get('translationPenalty', 0)
-
-                if penalty > 0:
-                    assert actual_points <= base_points, "Penalty should reduce points"
-                    print(f"Translation penalty applied: -{penalty} points")
-
-        print("Translation penalty integration verified")
-
-
-def run_manual_tests():
-    """Run tests manually for debugging."""
-    print("=" * 60)
-    print("MILESTONE 3: Alignment Analyzer Tests")
-    print("=" * 60)
-
-    mock_client = MockAlignmentClient()
-    analyzer = AlignmentAnalyzer(MOCK_FRAMEWORK, claude_client=mock_client)
-
-    document = {
-        'fileName': 'jane_goals.docx',
-        'extractedText': MOCK_GOAL_DOCUMENT
-    }
-
-    print("\n--- Analyzing Goal Document ---")
-    result = analyzer.analyze(document)
-
-    print(f"\nOverall Alignment Score: {result['overallAlignmentScore']}")
-    print(f"Overall Impact Score: {result['overallImpactScore']}")
-    print(f"Goals Analyzed: {len(result['goals'])}")
-
-    tier = analyzer.calculate_tier(result['overallAlignmentScore'], result['overallImpactScore'])
-    print(f"Tier: {tier['tier']} ({tier['label']})")
-
-    print("\nStrategic Coverage:")
-    for perspective, coverage in result['strategicCoverage'].items():
-        print(f"  {perspective}: {coverage['covered']}/{coverage['total']} ({coverage['percentage']}%)")
-
-    print("\nRecommendations:")
-    for rec in result['recommendations'][:3]:
-        print(f"  - {rec[:80]}...")
-
-    print("\n" + "=" * 60)
-    print("All manual tests completed!")
-
-
-if __name__ == '__main__':
-    run_manual_tests()

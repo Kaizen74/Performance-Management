@@ -1,172 +1,156 @@
 """
-Strategy Synthesizer
-Transforms strategy documents into structured strategic framework (Balanced Scorecard / Strategy Map).
+Strategy reading.
+
+Turns uploaded strategy documents into a framework: purpose, objectives by
+Balanced Scorecard perspective, and themes. A scorecard table is used exactly
+as written. Anything else is read by Claude or, without an API key, by the
+built-in reader. Neither may add objectives the documents do not contain.
 """
 
+import re
 import uuid
-from typing import Dict, Any, List, Optional
-from dataclasses import dataclass, asdict, field
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 
+from scoring.builtin_checker import BuiltInChecker, _TIME
+from scoring.text import concepts_in, distinctive_terms
 from .claude_client import ClaudeClient
 
+PREFIX = {'financial': 'F', 'customer': 'C', 'internalProcess': 'P', 'learningGrowth': 'L'}
 
-@dataclass
-class StrategicObjective:
-    """Represents a strategic objective within a BSC perspective."""
-    id: str
-    objective: str
-    keyMeasures: List[str]
-    strategicThemes: List[str]
-
-
-@dataclass
-class StrategicPerspective:
-    """Represents a Balanced Scorecard perspective."""
-    objectives: List[StrategicObjective]
+CONCEPT_PERSPECTIVE = {
+    'revenue': 'financial', 'profit': 'financial', 'return on capital': 'financial', 'cash': 'financial',
+    'cost': 'financial', 'commercial wins': 'customer', 'pricing': 'customer', 'market share': 'customer',
+    'customer satisfaction': 'customer', 'customer': 'customer',
+    'engagement': 'learningGrowth', 'attrition': 'learningGrowth', 'succession': 'learningGrowth',
+    'capability': 'learningGrowth', 'culture': 'learningGrowth',
+}
 
 
-@dataclass
-class StrategicTheme:
-    """Represents a strategic theme connecting objectives."""
-    themeId: str
-    name: str
-    description: str
-    linkedObjectives: List[str]
+def guess_perspective(text: str) -> str:
+    """Which scorecard perspective a line belongs to. The title counts double."""
+    title = re.split(r'\s[-\u2013\u2014:]\s|:\s', text, maxsplit=1)[0]
+    votes: Dict[str, int] = {}
+    for part, points in ((title, 2), (text, 1)):
+        for concept in concepts_in(part):
+            home = CONCEPT_PERSPECTIVE.get(concept.name, 'internalProcess')
+            votes[home] = votes.get(home, 0) + points
+    return max(votes, key=votes.get) if votes else 'internalProcess'
 
 
-@dataclass
-class KeyPerformanceRequirement:
-    """Represents a key performance requirement."""
-    id: str
-    requirement: str
-    perspective: str
-    priority: str
-    linkedObjectiveIds: List[str]
+def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Read KPIs or priorities from spreadsheet tables.
+
+    A sheet counts as a scorecard when it has a KPI / priority / objective column
+    and at least one of: perspective, target, weight, keywords.
+    """
+    columns = {
+        'name': r'^(kpis?|kpi name|(strategic )?(priority|priorities|objectives?)|measure|goal)$',
+        'id': r'^(id|ids|code|ref|reference|no\.?|(kpi|priority|objective) (id|code|no\.?))$',
+        'perspective': r'perspective|^bsc( category)?$|^category$',
+        'target': r'^targets?\b|^threshold',
+        'weight': r'^weight(age)?\b',
+        'keywords': r'^key ?words?$|^also known as$|^synonyms?$',
+    }
+    objectives, used = [], set()
+    for document in documents:
+        for table in document.get('tables') or []:
+            found: Dict[str, int] = {}
+            for i, header in enumerate(table['columns']):
+                for field, pattern in columns.items():
+                    if field not in found and re.search(pattern, header.strip().lower()):
+                        found[field] = i
+                        break
+            if 'name' not in found or not ({'perspective', 'target', 'weight', 'keywords'} & set(found)):
+                continue
+            for row in table['rows']:
+                cell = lambda field: row[found[field]].strip() if field in found else ''
+                if not cell('name'):
+                    continue
+                perspective = _named_perspective(cell('perspective')) or guess_perspective(cell('name'))
+                code = cell('id')
+                if not code or code in used:
+                    number = 1
+                    while f'{PREFIX[perspective]}{number}' in used:
+                        number += 1
+                    code = f'{PREFIX[perspective]}{number}'
+                used.add(code)
+                objectives.append({
+                    'id': code, 'objective': cell('name'), 'perspective': perspective,
+                    'keyMeasures': [cell('target')] if cell('target') else [],
+                    'keywords': [w.strip() for w in re.split(r'[;,]', cell('keywords')) if w.strip()],
+                    'strategicThemes': [], 'weight': cell('weight') or None,
+                })
+    return objectives
 
 
-@dataclass
-class OrganizationalPurpose:
-    """Represents organization's vision, mission, and values."""
-    vision: str
-    mission: str
-    values: List[str]
-
-
-@dataclass
-class StrategicFramework:
-    """Complete strategic framework output."""
-    frameworkId: str
-    organizationalPurpose: OrganizationalPurpose
-    strategicPerspectives: Dict[str, StrategicPerspective]
-    strategicThemes: List[StrategicTheme]
-    keyPerformanceRequirements: List[KeyPerformanceRequirement]
-    metadata: Dict[str, Any] = field(default_factory=dict)
+def _named_perspective(label: str) -> Optional[str]:
+    label = label.lower()
+    for pattern, perspective in (
+        (r'financ', 'financial'), (r'customer|client', 'customer'),
+        (r'learn|growth|people|capab|talent', 'learningGrowth'), (r'internal|process|operation', 'internalProcess'),
+    ):
+        if re.search(pattern, label):
+            return perspective
+    return None
 
 
 class StrategySynthesizer:
-    """
-    Synthesizes strategy documents into a structured strategic framework.
-    Uses Claude API for deep semantic analysis.
-    """
+    """Builds the strategic framework from uploaded documents."""
 
     MAX_DOCUMENTS = 5
     PERSPECTIVES = ['financial', 'customer', 'internalProcess', 'learningGrowth']
 
-    def __init__(self, claude_client: Optional[ClaudeClient] = None, api_key: Optional[str] = None):
-        """
-        Initialize the strategy synthesizer.
-
-        Args:
-            claude_client: Pre-configured Claude client (for testing)
-            api_key: API key for Claude (creates new client if claude_client not provided)
-        """
-        if claude_client:
-            self.client = claude_client
-        elif api_key:
-            self.client = ClaudeClient(api_key=api_key)
-        else:
-            # Will use environment variable
-            self.client = ClaudeClient()
+    def __init__(self, claude_client: Optional[Any] = None, api_key: Optional[str] = None):
+        self.client = claude_client or ClaudeClient(api_key=api_key)
 
     def analyze(self, documents: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """
-        Analyze strategy documents and generate strategic framework.
-
-        Args:
-            documents: List of processed documents from DocumentProcessor
-                      Each should have 'extractedText' and 'structuredSections'
-
-        Returns:
-            Strategic framework as dictionary
-        """
+        """Read up to five strategy documents into one framework."""
         if not documents:
             raise ValueError("At least one strategy document is required")
-
         if len(documents) > self.MAX_DOCUMENTS:
             raise ValueError(f"Maximum {self.MAX_DOCUMENTS} documents allowed")
 
-        # Combine document texts
-        combined_text = self._combine_documents(documents)
+        scorecard = read_scorecard(documents)
+        prose = [d for d in documents if not read_scorecard([d])]
+        text = self._combine_documents(prose)
+        framework = self.client.analyze_strategy(text) if prose else {
+            'strategyScope': 'organization', 'scopeEntity': None,
+            'organizationalPurpose': {
+                'vision': 'Vision not explicitly stated in uploaded documents',
+                'mission': 'Mission/Purpose not explicitly stated in uploaded documents', 'values': [],
+            },
+        }
+        framework = self._validate_framework(framework)
+        self._add_scorecard(framework, scorecard)
 
-        # Use Claude to analyze and extract framework
-        raw_framework = self.client.analyze_strategy(combined_text)
-
-        # Validate and enhance the framework
-        framework = self._validate_framework(raw_framework)
-
-        # Add metadata
         framework['metadata'] = {
             'frameworkId': str(uuid.uuid4()),
             'sourceDocuments': len(documents),
-            'analysisTimestamp': datetime.utcnow().isoformat() + 'Z',
-            'totalSourceWords': len(combined_text.split())
+            'analysisTimestamp': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+            'totalSourceWords': len(text.split()),
+            'objectivesFromScorecard': len(scorecard),
         }
-
         return framework
 
+    def _add_scorecard(self, framework: Dict[str, Any], scorecard: List[Dict[str, Any]]) -> None:
+        """Scorecard rows keep their own codes; anything read from prose gives way."""
+        codes = {o['id'] for o in scorecard}
+        for perspective in framework['strategicPerspectives'].values():
+            for obj in perspective['objectives']:
+                if obj['id'] in codes:
+                    obj['id'] = f"{obj['id']}-doc"
+        for obj in scorecard:
+            row = {k: v for k, v in obj.items() if k != 'perspective'}
+            framework['strategicPerspectives'][obj['perspective']]['objectives'].append(row)
+
     def _combine_documents(self, documents: List[Dict[str, Any]]) -> str:
-        """
-        Combine multiple documents into a single text for analysis.
-
-        Args:
-            documents: List of processed documents
-
-        Returns:
-            Combined text with document separators
-        """
-        parts = []
-        for i, doc in enumerate(documents, 1):
-            filename = doc.get('fileName', f'Document {i}')
-            text = doc.get('extractedText', '')
-
-            # Also include structured sections if available
-            sections = doc.get('structuredSections', [])
-            section_text = ""
-            for section in sections:
-                heading = section.get('heading', '')
-                content = section.get('content', '')
-                # Only include sections with meaningful headings (not fragmented keywords)
-                # A good heading should have at least 2 words or be a recognized section name
-                heading_words = heading.split()
-                is_valid_heading = (
-                    len(heading_words) >= 2 or
-                    heading.lower() in ['vision', 'mission', 'values', 'strategy', 'objectives',
-                                        'goals', 'overview', 'summary', 'introduction', 'conclusion']
-                )
-                if heading and content and is_valid_heading and len(content) > 20:
-                    section_text += f"\n{heading}\n{content}\n"
-
-            doc_text = f"=== DOCUMENT: {filename} ===\n"
-            if section_text:
-                doc_text += section_text
-            else:
-                doc_text += text
-            doc_text += "\n"
-
-            parts.append(doc_text)
-
-        return "\n".join(parts)
+        """Join the full text of every document. Nothing is filtered out here."""
+        return '\n'.join(
+            f"=== DOCUMENT: {doc.get('fileName', f'Document {i}')} ===\n{doc.get('extractedText', '')}\n"
+            for i, doc in enumerate(documents, 1)
+        )
 
     def _validate_framework(self, framework: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -334,62 +318,180 @@ class StrategySynthesizer:
         return results
 
 
-class MockClaudeClient:
-    """
-    Mock Claude client for testing without API calls.
-    Actually parses uploaded documents to extract strategic content.
-    """
+# A heading such as "Strategic Priorities", "Our objectives 2026", "Talent Priorities:"
+_PRIORITY_HEADING = re.compile(
+    r'\b(priorit(y|ies)|objectives?|goals|pillars?|focus areas?|imperatives?|strategic initiatives|'
+    r'strategic thrusts?|thrusts|ambitions?|strategic themes|key results|kpis?)\b', re.I)
+_OTHER_HEADING = re.compile(
+    r'\b(vision|mission|purpose|values|culture|behaviou?rs|about|agenda|contents|introduction|background|overview|'
+    r'risks?|appendix|next steps|summary|conclusion|glossary|history|contact|milestones|timeline)\b', re.I)
+_ITEM = re.compile(r'^(\s*)(?:[-\u2022*\u25cb\u25cf\u25ba\u25aa\u2192]+|\d{1,2}[.)]|[a-zA-Z][.)])\s+(.+)$')
+_ACTION = set("""
+achieve improve increase reduce maintain deliver ensure drive develop build create implement establish enhance optimise
+optimize grow expand strengthen provide enable transform lead leverage innovate scale accelerate become win
+""".split())
 
-    def __init__(self, api_key: Optional[str] = None):
-        """Initialize mock client."""
-        self.api_key = api_key or "mock-key"
+
+class BuiltInStrategyReader:
+    """Reads strategy documents without AI. Takes only what the documents say."""
+
+    MAX_OBJECTIVES = 40
 
     def analyze_strategy(self, documents_text: str) -> Dict[str, Any]:
-        """
-        Extract strategic framework from actual document content.
-        Parses the documents to find vision, mission, values, and strategic elements.
-        """
-        # Detect if this is a team/department-specific strategy
-        scope_info = self._detect_strategy_scope(documents_text)
+        text = '\n'.join(self._whole_lines(documents_text))
+        scope = self._detect_strategy_scope(text)
+        objectives = self._extract_objectives(text)
+        vision, mission = self._extract_vision(text), self._extract_mission(text)
+        if scope['is_team_specific'] and objectives:
+            focus = '; '.join(o['objective'] for o in objectives[:3])
+            if 'not explicitly stated' in vision.lower():
+                vision = f"No vision is stated for {scope['entity_name']}. Its stated priorities are: {focus}"
+        themes = self._themes(objectives)
 
-        # Extract actual content from documents
-        vision = self._extract_vision(documents_text)
-        mission = self._extract_mission(documents_text)
-        values = self._extract_values(documents_text)
-        strategic_themes = self._extract_themes(documents_text)
-        objectives = self._extract_objectives(documents_text, strategic_themes)
-        kprs = self._extract_kprs(documents_text, objectives)
-
-        # If team-specific and no explicit vision/mission found, generate from context
-        if scope_info['is_team_specific']:
-            entity_name = scope_info['entity_name']
-            if 'not explicitly stated' in vision.lower() or len(vision) < 30:
-                vision = self._generate_team_vision(documents_text, entity_name, objectives)
-            if 'not explicitly stated' in mission.lower() or len(mission) < 30:
-                mission = self._generate_team_mission(documents_text, entity_name, objectives)
-
-        result = {
-            "strategyScope": scope_info['scope'],
-            "scopeEntity": scope_info['entity_name'],
-            "organizationalPurpose": {
-                "vision": vision,
-                "mission": mission,
-                "values": values
-            },
-            "strategicPerspectives": objectives,
-            "strategicThemes": strategic_themes,
-            "keyPerformanceRequirements": kprs
+        perspectives: Dict[str, Dict[str, Any]] = {p: {'objectives': []} for p in PREFIX}
+        for obj in objectives:
+            perspectives[obj.pop('perspective')]['objectives'].append(obj)
+        return {
+            'strategyScope': scope['scope'],
+            'scopeEntity': scope['entity_name'],
+            'organizationalPurpose': {'vision': vision, 'mission': mission, 'values': self._extract_values(text)},
+            'strategicPerspectives': perspectives,
+            'strategicThemes': themes,
+            'keyPerformanceRequirements': self._requirements(perspectives),
         }
 
-        return result
+    def _whole_lines(self, text: str) -> List[str]:
+        """Undo line wrapping from PDFs, so each priority is one complete line."""
+        lines: List[str] = []
+        for raw in text.replace('\r', '').split('\n'):
+            line = raw.rstrip()
+            previous = lines[-1] if lines else ''
+            continues = (
+                line.strip() and previous.strip()
+                and len(previous.strip()) > 40
+                and not previous.rstrip().endswith(('.', ':', ';', '!', '?'))
+                and not _ITEM.match(line)
+                and re.match(r'\s*[a-z(&%]|\s*\d+(?:\.\d+)?\s*%', line)
+            )
+            if continues:
+                lines[-1] = previous.rstrip() + ' ' + line.strip()
+            else:
+                lines.append(line)
+        return lines
+
+    def _heading(self, line: str) -> Optional[str]:
+        """'priority', 'other', or None when the line is not a heading."""
+        text = line.strip().strip('#*').strip()
+        if not text or len(text) > 70 or _ITEM.match(line) or text.endswith('.') or text.startswith('==='):
+            return None
+        looks_like_one = text.endswith(':') or text.isupper() or line.lstrip().startswith('#')
+        words = len(text.split())
+        if _PRIORITY_HEADING.search(text) and words <= 8 and not re.search(r'[:]\s*\S', text):
+            return 'priority'
+        if _OTHER_HEADING.search(text) and words <= 6 and not re.search(r'[:]\s*\S', text):
+            return 'other'
+        return 'other' if looks_like_one and words <= 6 else None
+
+    def _extract_objectives(self, text: str) -> List[Dict[str, Any]]:
+        """Every item listed under a priorities heading; failing that, lines that read like objectives."""
+        found = self._listed_priorities(text) or self._loose_objectives(text)
+        objectives, counters, seen = [], {p: 0 for p in PREFIX}, set()
+        for line in found:
+            line = re.sub(r'\s+', ' ', re.sub(r'[*_#|]+', ' ', line)).strip(' -;,')
+            if line.lower() in seen or self._is_metadata_line(line) or len(line.split()) < 2:
+                continue
+            seen.add(line.lower())
+            perspective = guess_perspective(line)
+            counters[perspective] += 1
+            target = re.sub(r'^to\s+', '', BuiltInChecker()._target(line) or '')
+            objectives.append({
+                'id': f'{PREFIX[perspective]}{counters[perspective]}', 'objective': line, 'perspective': perspective,
+                'keyMeasures': [target] if target else [], 'strategicThemes': [],
+            })
+        return objectives[:self.MAX_OBJECTIVES]
+
+    def _listed_priorities(self, text: str) -> List[str]:
+        items: List[str] = []
+        active, indent = False, None
+        for line in text.split('\n'):
+            if not line.strip():
+                continue
+            heading = self._heading(line)
+            if heading:
+                active, indent = heading == 'priority', None
+                continue
+            if line.strip().startswith('==='):
+                active = False
+            if not active:
+                continue
+            item = _ITEM.match(line)
+            if item:
+                depth = len(item.group(1))
+                indent = depth if indent is None else indent
+                if depth > indent and items:
+                    items[-1] = f'{items[-1]}; {item.group(2).strip()}'[:300]
+                else:
+                    items.append(item.group(2).strip())
+            elif indent is None and len(line.split()) >= 2:
+                items.append(line.strip())
+        return items
+
+    def _loose_objectives(self, text: str) -> List[str]:
+        items, skipping = [], False
+        for line in text.split('\n'):
+            if self._heading(line):
+                skipping = bool(re.search(r'values|culture|behaviou?r|vision|mission', line, re.I))
+                continue
+            item = _ITEM.match(line)
+            body = (item.group(2) if item else line).strip()
+            if skipping or len(body) < 15 or len(body) > 300 or re.match(r'(our )?(vision|mission|purpose)\b', body, re.I):
+                continue
+            parts = re.split(r'\s+[-\u2013\u2014]\s+', body, maxsplit=1)
+            opens = lambda s: bool(s.split()) and s.split()[0].lower().strip(',') in _ACTION
+            if opens(body) or (len(parts) == 2 and (opens(parts[1]) or re.search(r'\d', parts[1]))):
+                items.append(body)
+        return items
+
+    def _themes(self, objectives: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Themes are the titles the document gives its own priorities."""
+        themes = []
+        for obj in objectives:
+            parts = re.split(r'\s+[-\u2013\u2014]\s+|:\s+', obj['objective'], maxsplit=1)
+            title = parts[0].strip()
+            if len(title.split()) > (6 if len(parts) == 2 else 3):
+                continue
+            wanted = {c.name for c in concepts_in(title)} | set(distinctive_terms(title))
+            linked = [o['id'] for o in objectives if o is obj or wanted & (
+                {c.name for c in concepts_in(o['objective'])} | set(distinctive_terms(o['objective'])))]
+            themes.append({
+                'themeId': f'T{len(themes) + 1}', 'name': title,
+                'description': parts[1].strip() if len(parts) == 2 else '', 'linkedObjectives': linked,
+            })
+            obj['strategicThemes'] = [title]
+        return themes[:12]
+
+    def _requirements(self, perspectives: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Objectives that carry a target or a deadline."""
+        names = {'financial': 'financial', 'customer': 'customer', 'internalProcess': 'process', 'learningGrowth': 'learning'}
+        requirements = []
+        for perspective, data in perspectives.items():
+            for obj in data['objectives']:
+                if obj['keyMeasures'] or _TIME.search(obj['objective']):
+                    requirements.append({
+                        'id': f'KPR{len(requirements) + 1}', 'requirement': obj['objective'],
+                        'perspective': names[perspective], 'priority': 'high', 'linkedObjectiveIds': [obj['id']],
+                    })
+        return requirements
 
     def _detect_strategy_scope(self, documents_text: str) -> Dict[str, Any]:
         """
         Detect if the strategy document is team/department-specific or organization-wide.
         """
-        import re
-
         text_lower = documents_text.lower()
+        # Titles and headings say whose strategy this is. A department merely
+        # mentioned in the body of a company strategy does not change the scope.
+        lines = [l for l in documents_text.split('\n') if l.strip() and not l.startswith('===')]
+        titles = '\n'.join(lines[:3] + [l for l in lines[3:] if self._heading(l)])
 
         # Check for company-wide indicators FIRST
         company_indicators = ['corporate strategy', 'company strategy', 'enterprise strategy',
@@ -420,7 +522,7 @@ class MockClaudeClient:
         ]
 
         for pattern, entity_name in specific_patterns:
-            if re.search(pattern, documents_text, re.IGNORECASE):
+            if re.search(r'\b' + pattern, titles, re.IGNORECASE):
                 return {
                     'is_team_specific': True,
                     'entity_name': entity_name,
@@ -434,7 +536,7 @@ class MockClaudeClient:
         ]
 
         for pattern in generic_patterns:
-            matches = re.findall(pattern, documents_text, re.IGNORECASE)
+            matches = re.findall(pattern, titles, re.IGNORECASE)
             if matches:
                 entity_name = matches[0].strip() if isinstance(matches[0], str) else matches[0]
                 entity_name = re.sub(r'\s+', ' ', entity_name).strip()
@@ -477,52 +579,12 @@ class MockClaudeClient:
             'scope': 'organization'
         }
 
-    def _generate_team_vision(self, text: str, entity_name: str, objectives: Dict) -> str:
-        """Generate a team vision statement based on their strategic goals."""
-        # Extract key focus areas from objectives
-        focus_areas = []
-        for perspective in ['learningGrowth', 'internalProcess', 'customer', 'financial']:
-            objs = objectives.get(perspective, {}).get('objectives', [])
-            for obj in objs[:2]:
-                focus_areas.append(obj.get('objective', ''))
-
-        if focus_areas:
-            areas_text = ', '.join(focus_areas[:3])
-            return f"To enable organizational excellence through {entity_name}'s strategic priorities: {areas_text}"
-        return f"To be a strategic partner driving organizational capability and performance through {entity_name}"
-
-    def _generate_team_mission(self, text: str, entity_name: str, objectives: Dict) -> str:
-        """Generate a team mission statement based on their strategic goals."""
-        text_lower = text.lower()
-
-        # Extract key activities from the document
-        activities = []
-        if 'talent' in text_lower:
-            activities.append('talent development and management')
-        if 'succession' in text_lower:
-            activities.append('succession planning')
-        if 'engagement' in text_lower:
-            activities.append('employee engagement')
-        if 'culture' in text_lower or 'values' in text_lower:
-            activities.append('culture and values embedding')
-        if 'coaching' in text_lower:
-            activities.append('executive coaching')
-        if 'development' in text_lower and 'organisation' in text_lower:
-            activities.append('organizational development')
-
-        if activities:
-            activities_text = ', '.join(activities[:4])
-            return f"To deliver {activities_text} that enables the organization to achieve its strategic objectives"
-        return f"To provide strategic {entity_name} services that build organizational capability and drive performance"
-
     def _extract_vision(self, text: str) -> str:
         """Extract vision statement from document text.
 
         STRICTLY header-based: Only extracts content from 'Vision' header lines.
         Handles both "Vision: content" and "Vision" + content on next line formats.
         """
-        import re
-
         lines = text.split('\n')
 
         # Look for "Vision" as a header
@@ -582,65 +644,12 @@ class MockClaudeClient:
 
         return "Vision not explicitly stated in uploaded documents"
 
-    def _is_metadata_line(self, line: str) -> bool:
-        """Check if a line appears to be metadata (page numbers, security markers, etc.)."""
-        line_stripped = line.strip()
-
-        # Pure numbers (page numbers)
-        if line_stripped.isdigit():
-            return True
-
-        # Lines that are just security markers
-        security_patterns = ['<restricted>', '<confidential>', '<internal>', '<public>',
-                           'restricted', 'confidential', 'internal use', 'page ']
-        line_lower = line_stripped.lower()
-        if any(line_lower == pattern or line_lower.startswith(pattern) for pattern in security_patterns):
-            return True
-
-        # Lines that are very short and contain only numbers/special chars
-        if len(line_stripped) < 10 and not any(c.isalpha() for c in line_stripped):
-            return True
-
-        return False
-
-    def _clean_extracted_text(self, text: str) -> str:
-        """Clean extracted text by removing artifacts, page numbers, and security markers."""
-        import re
-
-        # Remove common document artifacts
-        # Security classification markers
-        text = re.sub(r'<\s*(Restricted|Confidential|Internal|Public)\s*>', '', text, flags=re.IGNORECASE)
-        text = re.sub(r'\(\s*(Restricted|Confidential|Internal|Public)\s*\)', '', text, flags=re.IGNORECASE)
-        text = re.sub(r'\[\s*(Restricted|Confidential|Internal|Public)\s*\]', '', text, flags=re.IGNORECASE)
-
-        # Trailing page numbers (e.g., "... text 32" or "... text | 32")
-        text = re.sub(r'\s*[\|/\\]\s*\d+\s*$', '', text)
-        text = re.sub(r'\s+\d{1,3}\s*$', '', text)  # Standalone numbers at end
-
-        # Page references
-        text = re.sub(r'\s*page\s+\d+\s*', ' ', text, flags=re.IGNORECASE)
-
-        # Clean up quotes and punctuation at boundaries
-        text = re.sub(r'^[:\s\-"\']+', '', text)
-        text = re.sub(r'["\'\s]+$', '', text)
-
-        # Clean up any double spaces
-        text = re.sub(r'\s+', ' ', text).strip()
-
-        # Remove trailing fragments that look incomplete (ending with numbers or single words after period)
-        text = re.sub(r'\.\s+\d+\s*$', '.', text)
-        text = re.sub(r'\.\s+[A-Z][a-z]{0,3}\s*$', '.', text)  # Trailing partial words
-
-        return text.strip()
-
     def _extract_mission(self, text: str) -> str:
         """Extract mission/purpose statement from document text.
 
         STRICTLY header-based: Only extracts content from 'Mission' or 'Purpose' header lines.
         Handles both "Mission: content" and "Mission" + content on next line formats.
         """
-        import re
-
         lines = text.split('\n')
 
         # Look for "Mission" or "Purpose" as a header
@@ -708,8 +717,6 @@ class MockClaudeClient:
 
         STRICTLY header-based: Only extracts content directly below 'Values' or 'Culture' headers.
         """
-        import re
-
         values = []
         lines = text.split('\n')
 
@@ -818,460 +825,51 @@ class MockClaudeClient:
         # No values found under headers
         return []
 
-    def _detect_company_name(self, text: str) -> Optional[str]:
-        """Detect company name from document text for use in pattern matching.
-
-        Looks for company names in common patterns like:
-        - "About [Company]"
-        - "[Company] Strategy"
-        - "[Company] DNA"
-        - "The [Company] Way"
-        """
-        import re
-
-        # Common patterns where company name appears
-        patterns = [
-            r'about\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)',  # "About Acme"
-            r'([A-Z][A-Za-z]+)\s+(?:strategy|strategic)',       # "Acme Strategy"
-            r'([A-Z][A-Za-z]+)\s+(?:dna|culture|way|values)',   # "Acme DNA", "Acme Culture"
-            r'the\s+([A-Z][A-Za-z]+)\s+way',                     # "The Acme Way"
-            r'=+\s*DOCUMENT:\s*([A-Za-z]+)',                     # Document header pattern
-        ]
-
-        company_candidates = {}
-        for pattern in patterns:
-            matches = re.findall(pattern, text, re.IGNORECASE)
-            for match in matches:
-                name = match.strip().upper()
-                # Skip common words that aren't company names
-                skip_words = {'THE', 'OUR', 'AND', 'FOR', 'WITH', 'FROM', 'ABOUT',
-                             'STRATEGIC', 'STRATEGY', 'DOCUMENT', 'CORPORATE'}
-                if name not in skip_words and len(name) >= 2:
-                    company_candidates[name] = company_candidates.get(name, 0) + 1
-
-        # Return most frequently found name
-        if company_candidates:
-            return max(company_candidates, key=company_candidates.get)
-        return None
-
-    def _extract_themes(self, text: str) -> List[Dict[str, Any]]:
-        """Extract strategic themes from document text."""
-        import re
-
-        themes = []
-        text_lower = text.lower()
-
-        # Common strategic theme patterns to look for
-        theme_keywords = {
-            'Digital Transformation': ['digital', 'technology', 'automation', 'ai', 'data-driven'],
-            'Customer Excellence': ['customer', 'client', 'service excellence', 'customer experience'],
-            'Operational Excellence': ['operational', 'efficiency', 'process', 'productivity', 'lean'],
-            'Innovation': ['innovation', 'new products', 'r&d', 'research', 'creative'],
-            'Sustainability': ['sustainability', 'environmental', 'green', 'carbon', 'esg'],
-            'Growth': ['growth', 'expansion', 'market share', 'revenue growth', 'scale'],
-            'Talent Development': ['talent', 'people', 'workforce', 'employee', 'human capital'],
-            'Cost Leadership': ['cost reduction', 'cost efficiency', 'cost control', 'expense'],
-            'Quality': ['quality', 'defect', 'six sigma', 'continuous improvement'],
-            'Risk Management': ['risk', 'compliance', 'governance', 'control'],
-        }
-
-        theme_id = 1
-        for theme_name, keywords in theme_keywords.items():
-            keyword_count = sum(1 for kw in keywords if kw in text_lower)
-            if keyword_count >= 2:
-                # Extract a description from the text
-                description = self._find_theme_description(text, keywords)
-                themes.append({
-                    "themeId": f"T{theme_id}",
-                    "name": theme_name,
-                    "description": description,
-                    "linkedObjectives": []  # Will be populated by objectives
-                })
-                theme_id += 1
-
-        # Look for explicitly named themes/pillars/priorities
-        pillar_patterns = [
-            r'strategic (?:pillar|priority|theme|focus)[:\s]+([^\n]{10,100})',
-            r'(?:pillar|priority|theme) \d+[:\s]+([^\n]{10,100})',
-            r'key (?:priority|focus|initiative)[:\s]+([^\n]{10,100})',
-        ]
-
-        for pattern in pillar_patterns:
-            matches = re.findall(pattern, text_lower)
-            for match in matches:
-                theme_name = match.strip().title()
-                if not any(t['name'].lower() == theme_name.lower() for t in themes):
-                    themes.append({
-                        "themeId": f"T{theme_id}",
-                        "name": theme_name,
-                        "description": f"Strategic priority: {theme_name}",
-                        "linkedObjectives": []
-                    })
-                    theme_id += 1
-
-        if not themes:
-            # Default themes based on Balanced Scorecard
-            themes = [
-                {"themeId": "T1", "name": "Strategic Focus", "description": "Primary strategic direction from uploaded documents", "linkedObjectives": []},
-            ]
-
-        return themes[:8]  # Cap at 8 themes
-
-    def _find_theme_description(self, text: str, keywords: List[str]) -> str:
-        """Find a description for a theme based on keywords."""
-        import re
-
-        for keyword in keywords:
-            # Find sentences containing the keyword
-            pattern = rf'[^.]*{keyword}[^.]*\.'
-            matches = re.findall(pattern, text.lower())
-            for match in matches:
-                if 20 < len(match) < 200:
-                    # Get original case
-                    start = text.lower().find(match)
-                    if start >= 0:
-                        return text[start:start + len(match)].strip()
-
-        return f"Focus on {keywords[0]} initiatives"
-
-    def _is_coherent_text(self, text: str) -> bool:
-        """Check if text is a coherent objective statement, not fragmented keywords."""
-        import re
-
-        # Too short or too long
-        if len(text) < 20 or len(text) > 200:
-            return False
-
-        # Count words
-        words = text.split()
-        if len(words) < 5 or len(words) > 30:
-            return False
-
-        # Must start with a capital letter (proper sentence start)
-        if not text[0].isupper():
-            return False
-
-        # Should NOT start with conjunctions or prepositions (indicates fragment)
-        fragment_starts = ['and ', 'or ', 'but ', 'in ', 'on ', 'at ', 'to ', 'for ',
-                          'with ', 'from ', 'by ', 'as ', 'into ', 'through ', 'across ']
-        if any(text.lower().startswith(start) for start in fragment_starts):
-            return False
-
-        # Should have at least one verb-like word
-        action_words = ['achieve', 'improve', 'increase', 'reduce', 'maintain', 'deliver',
-                        'ensure', 'drive', 'develop', 'build', 'create', 'implement',
-                        'establish', 'enhance', 'optimize', 'grow', 'expand', 'strengthen',
-                        'provide', 'support', 'enable', 'transform', 'lead', 'manage',
-                        'leverage', 'continue', 'innovate', 'scale']
-
-        has_action = any(word in text.lower() for word in action_words)
-        if not has_action:
-            return False
-
-        # Check it's not just a list of keywords (should have connecting words)
-        connecting_words = ['the', 'to', 'and', 'of', 'in', 'for', 'by', 'with', 'our', 'a', 'an', 'through']
-        connecting_count = sum(1 for word in words if word.lower() in connecting_words)
-        if connecting_count < 2:
-            return False
-
-        # Shouldn't start with ## or other markdown artifacts
-        if text.startswith('#') or text.startswith('|'):
-            return False
-
-        # Shouldn't be all caps (likely a heading misidentified)
-        if text.isupper():
-            return False
-
-        # Should end properly (not mid-sentence)
-        if text.endswith(' and') or text.endswith(' or') or text.endswith(' the'):
-            return False
-
-        return True
-
-    def _clean_objective_text(self, text: str) -> str:
-        """Clean and normalize objective text."""
-        import re
-
-        # Remove markdown artifacts
-        text = re.sub(r'^#+\s*', '', text)
-        text = re.sub(r'\|', ' ', text)
-
-        # Remove multiple spaces
-        text = re.sub(r'\s+', ' ', text)
-
-        # Remove leading/trailing punctuation
-        text = text.strip(' \t\n\r-•*:;,.')
-
-        # Capitalize first letter
-        if text and text[0].islower():
-            text = text[0].upper() + text[1:]
-
-        return text
-
-    def _extract_objectives(self, text: str, themes: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-        """Extract strategic objectives organized by BSC perspective.
-
-        Focuses on extracting complete, coherent objective statements,
-        avoiding fragmented text or partial sentences.
-        """
-        import re
-
-        perspectives = {
-            "financial": {"objectives": [], "keywords": ['revenue', 'profit', 'cost', 'margin', 'growth', 'roi', 'shareholder', 'ebitda', 'financial', 'returns']},
-            "customer": {"objectives": [], "keywords": ['customer', 'client', 'satisfaction', 'nps', 'market', 'loyalty', 'service', 'network', 'hub', 'offering']},
-            "internalProcess": {"objectives": [], "keywords": ['process', 'operational', 'efficiency', 'quality', 'delivery', 'productivity', 'capability', 'system', 'digital', 'transformation', 'optimization', 'optimisation', 'automation', 'innovation', 'sustainability', 'carbon']},
-            "learningGrowth": {"objectives": [], "keywords": ['employee', 'training', 'skill', 'talent', 'culture', 'capability', 'engagement', 'learning', 'people', 'workforce']}
-        }
-
-        theme_names = [t['name'].lower() for t in themes]
-        found_objectives = []
-        lines = text.split('\n')
-
-        # Action verbs that typically start objectives
-        action_starts = [
-            'achieve', 'improve', 'increase', 'reduce', 'maintain', 'deliver',
-            'ensure', 'drive', 'develop', 'build', 'create', 'implement',
-            'establish', 'enhance', 'optimize', 'grow', 'expand', 'strengthen',
-            'provide', 'support', 'enable', 'transform', 'lead', 'manage',
-            'leverage', 'continue', 'innovate', 'scale', 'we will', 'focus on'
-        ]
-
-        # Extract objectives from complete lines that start with action verbs
-        for line in lines:
-            # Clean bullet symbols, then list markers like "1." / "A)" —
-            # stripping in two steps so leading capitals of real words
-            # (Achieve, Build, Create) are never consumed
-            line_clean = re.sub(r'^[\s\-•*○◯●►▪→\)\]]+', '', line)
-            line_clean = re.sub(r'^(?:\d+|[A-Za-z])[\.\)]\s+', '', line_clean).strip()
-
-            # Skip short lines or metadata
-            if len(line_clean) < 25:
-                continue
-            if self._is_metadata_line(line_clean):
-                continue
-
-            # Check if line starts with an action word (good objective indicator)
-            line_lower = line_clean.lower()
-            starts_with_action = any(line_lower.startswith(action) for action in action_starts)
-
-            is_priority_item = False
-            if not starts_with_action:
-                # Common priority format: "Title - action description" or
-                # "Title - measurable target" (e.g. "Customer Excellence -
-                # NPS > 70"); these are terse by design, so they get a
-                # lighter coherence check below
-                parts = re.split(r'\s+[-–—:]\s+', line_clean, maxsplit=1)
-                if len(parts) == 2:
-                    desc_lower = parts[1].lower()
-                    has_action = any(desc_lower.startswith(action) for action in action_starts)
-                    has_metric = bool(re.search(r'\d', parts[1]))
-                    if has_action or has_metric:
-                        starts_with_action = True
-                        is_priority_item = True
-
-            if starts_with_action:
-                # Clean and validate
-                cleaned = self._clean_objective_text(line_clean)
-                is_valid = self._is_coherent_text(cleaned) or (
-                    is_priority_item and 20 <= len(cleaned) <= 200
-                )
-                if is_valid:
-                    # Avoid duplicates
-                    if cleaned.lower() not in [o.lower() for o in found_objectives]:
-                        found_objectives.append(cleaned)
-
-        # Categorize objectives by perspective
-        obj_counters = {'F': 1, 'C': 1, 'P': 1, 'L': 1}
-
-        for obj_text in found_objectives[:20]:  # Process up to 20 objectives
-            # Determine perspective based on keywords
-            obj_text_lower = obj_text.lower()
-            best_perspective = None
-            best_score = 0
-
-            for p_name, p_data in perspectives.items():
-                score = sum(1 for kw in p_data['keywords'] if kw in obj_text_lower)
-                if score > best_score:
-                    best_score = score
-                    best_perspective = p_name
-
-            if best_perspective and best_score > 0:
-                prefix_map = {'financial': 'F', 'customer': 'C', 'internalProcess': 'P', 'learningGrowth': 'L'}
-                prefix = prefix_map[best_perspective]
-                obj_id = f"{prefix}{obj_counters[prefix]}"
-                obj_counters[prefix] += 1
-
-                # Find related themes
-                related_themes = []
-                for theme in themes:
-                    theme_lower = theme['name'].lower()
-                    if any(word in obj_text_lower for word in theme_lower.split()):
-                        related_themes.append(theme['name'])
-                        if obj_id not in theme['linkedObjectives']:
-                            theme['linkedObjectives'].append(obj_id)
-
-                # Extract key measures from the text
-                measures = self._extract_measures(obj_text_lower, text)
-
-                # Use the already cleaned objective text
-                obj_text_clean = obj_text
-                if obj_text_clean and obj_text_clean[0].islower():
-                    obj_text_clean = obj_text_clean[0].upper() + obj_text_clean[1:]
-
-                perspectives[best_perspective]['objectives'].append({
-                    "id": obj_id,
-                    "objective": obj_text_clean,
-                    "keyMeasures": measures if measures else ["To be defined"],
-                    "strategicThemes": related_themes if related_themes else [themes[0]['name']] if themes else []
-                })
-
-        # Ensure at least one objective per perspective
-        for p_name, p_data in perspectives.items():
-            if not p_data['objectives']:
-                prefix_map = {'financial': 'F', 'customer': 'C', 'internalProcess': 'P', 'learningGrowth': 'L'}
-                prefix = prefix_map[p_name]
-                default_objectives = {
-                    'financial': 'Achieve financial targets as outlined in strategy documents',
-                    'customer': 'Deliver value to customers and stakeholders',
-                    'internalProcess': 'Optimize operational processes and efficiency',
-                    'learningGrowth': 'Develop organizational capabilities and talent'
-                }
-                p_data['objectives'].append({
-                    "id": f"{prefix}1",
-                    "objective": default_objectives[p_name],
-                    "keyMeasures": ["To be defined based on strategy documents"],
-                    "strategicThemes": [themes[0]['name']] if themes else []
-                })
-
-        # Return only the objectives structure
-        return {
-            p_name: {"objectives": p_data['objectives']}
-            for p_name, p_data in perspectives.items()
-        }
-
-    def _extract_measures(self, objective_text: str, full_text: str) -> List[str]:
-        """Extract key measures/KPIs related to an objective."""
-        import re
-
-        measures = []
-
-        # Look for percentage targets
-        pct_matches = re.findall(r'(\d+%)', objective_text)
-        for match in pct_matches:
-            measures.append(f"Target: {match}")
-
-        # Look for numeric targets
-        num_matches = re.findall(r'(\d+(?:\.\d+)?)\s*(million|billion|k|m|b)?', objective_text)
-        for match in num_matches:
-            if match[1]:
-                measures.append(f"Target: {match[0]}{match[1]}")
-
-        # Look for common KPI terms
-        kpi_terms = ['nps', 'csat', 'roi', 'margin', 'revenue', 'cost', 'rate', 'score', 'index']
-        for term in kpi_terms:
-            if term in objective_text.lower():
-                measures.append(f"{term.upper()} measurement")
-
-        return list(set(measures))[:3]  # Return up to 3 unique measures
-
-    def _extract_kprs(self, text: str, objectives: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Extract key performance requirements from document text."""
-        import re
-
-        kprs = []
-        text_lower = text.lower()
-
-        # Look for requirement-like statements
-        req_patterns = [
-            r'(?:must|shall|should|need to|required to)[:\s]+([^\n.]{20,150})',
-            r'(?:critical|essential|key|important)[:\s]+([^\n.]{20,150})',
-            r'(?:priority|imperative)[:\s]+([^\n.]{20,150})',
-        ]
-
-        found_requirements = []
-        for pattern in req_patterns:
-            matches = re.findall(pattern, text_lower)
-            found_requirements.extend(matches)
-
-        kpr_id = 1
-        for req in found_requirements[:6]:  # Limit to 6 KPRs
-            # Determine perspective
-            perspective = 'process'  # Default
-            if any(kw in req for kw in ['revenue', 'profit', 'cost', 'financial']):
-                perspective = 'financial'
-            elif any(kw in req for kw in ['customer', 'client', 'satisfaction']):
-                perspective = 'customer'
-            elif any(kw in req for kw in ['employee', 'talent', 'skill', 'learning']):
-                perspective = 'learning'
-
-            # Determine priority
-            priority = 'high'
-            if any(kw in req for kw in ['critical', 'essential', 'must']):
-                priority = 'critical'
-            elif any(kw in req for kw in ['should', 'important']):
-                priority = 'high'
-
-            # Link to relevant objectives
-            linked_objs = []
-            for p_name, p_data in objectives.items():
-                for obj in p_data.get('objectives', []):
-                    obj_text = obj.get('objective', '').lower()
-                    if any(word in obj_text for word in req.split() if len(word) > 4):
-                        linked_objs.append(obj['id'])
-
-            kprs.append({
-                "id": f"KPR{kpr_id}",
-                "requirement": req.strip().capitalize(),
-                "perspective": perspective,
-                "priority": priority,
-                "linkedObjectiveIds": linked_objs[:3] if linked_objs else []
-            })
-            kpr_id += 1
-
-        # Derive KPRs from measurable objectives when the document lacks
-        # explicit requirement statements — a strategic priority with a
-        # quantified target is itself a key performance requirement
-        if len(kprs) < 4:
-            perspective_map = {
-                'financial': 'financial',
-                'customer': 'customer',
-                'internalProcess': 'process',
-                'learningGrowth': 'learning'
-            }
-            existing_reqs = {k['requirement'].lower() for k in kprs}
-            for p_name, p_data in objectives.items():
-                for obj in p_data.get('objectives', []):
-                    if len(kprs) >= 6:
-                        break
-                    obj_text = obj.get('objective', '')
-                    # Only objectives with a quantified target qualify
-                    if not re.search(r'\d', obj_text):
-                        continue
-                    requirement = obj_text.strip()[:150]
-                    if requirement.lower() in existing_reqs:
-                        continue
-                    kprs.append({
-                        "id": f"KPR{kpr_id}",
-                        "requirement": requirement,
-                        "perspective": perspective_map.get(p_name, 'process'),
-                        "priority": 'high',
-                        "linkedObjectiveIds": [obj['id']]
-                    })
-                    existing_reqs.add(requirement.lower())
-                    kpr_id += 1
-
-        if not kprs:
-            # Add default KPR
-            kprs.append({
-                "id": "KPR1",
-                "requirement": "Ensure strategic alignment across all organizational levels",
-                "perspective": "process",
-                "priority": "critical",
-                "linkedObjectiveIds": ["P1"]
-            })
-
-        return kprs
-
-    def test_connection(self) -> bool:
-        """Mock connection test."""
-        return True
+    def _is_metadata_line(self, line: str) -> bool:
+        """Check if a line appears to be metadata (page numbers, security markers, etc.)."""
+        line_stripped = line.strip()
+
+        # Pure numbers (page numbers)
+        if line_stripped.isdigit():
+            return True
+
+        # Lines that are just security markers
+        security_patterns = ['<restricted>', '<confidential>', '<internal>', '<public>',
+                           'restricted', 'confidential', 'internal use', 'page ']
+        line_lower = line_stripped.lower()
+        if any(line_lower == pattern or line_lower.startswith(pattern) for pattern in security_patterns):
+            return True
+
+        # Lines that are very short and contain only numbers/special chars
+        if len(line_stripped) < 10 and not any(c.isalpha() for c in line_stripped):
+            return True
+
+        return False
+
+    def _clean_extracted_text(self, text: str) -> str:
+        """Clean extracted text by removing artifacts, page numbers, and security markers."""
+        # Remove common document artifacts
+        # Security classification markers
+        text = re.sub(r'<\s*(Restricted|Confidential|Internal|Public)\s*>', '', text, flags=re.IGNORECASE)
+        text = re.sub(r'\(\s*(Restricted|Confidential|Internal|Public)\s*\)', '', text, flags=re.IGNORECASE)
+        text = re.sub(r'\[\s*(Restricted|Confidential|Internal|Public)\s*\]', '', text, flags=re.IGNORECASE)
+
+        # Trailing page numbers (e.g., "... text 32" or "... text | 32")
+        text = re.sub(r'\s*[\|/\\]\s*\d+\s*$', '', text)
+        text = re.sub(r'\s+\d{1,3}\s*$', '', text)  # Standalone numbers at end
+
+        # Page references
+        text = re.sub(r'\s*page\s+\d+\s*', ' ', text, flags=re.IGNORECASE)
+
+        # Clean up quotes and punctuation at boundaries
+        text = re.sub(r'^[:\s\-"\']+', '', text)
+        text = re.sub(r'["\'\s]+$', '', text)
+
+        # Clean up any double spaces
+        text = re.sub(r'\s+', ' ', text).strip()
+
+        # Remove trailing fragments that look incomplete (ending with numbers or single words after period)
+        text = re.sub(r'\.\s+\d+\s*$', '.', text)
+        text = re.sub(r'\.\s+[A-Z][a-z]{0,3}\s*$', '.', text)  # Trailing partial words
+
+        return text.strip()

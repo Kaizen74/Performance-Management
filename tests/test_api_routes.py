@@ -160,7 +160,7 @@ class TestAnalysisContract:
         assert 'keyPerformanceRequirements' in framework
         assert framework.get('strategyScope') in ('organization', 'department', 'team')
         for p in ('financial', 'customer', 'internalProcess', 'learningGrowth'):
-            assert framework['strategicPerspectives'][p]['objectives']
+            assert isinstance(framework['strategicPerspectives'][p]['objectives'], list)
 
     def test_goals_analysis_contract(self, analyzed_client):
         data = analyzed_client.goals_response
@@ -170,17 +170,24 @@ class TestAnalysisContract:
         for analysis in data['analyses']:
             # Core scores
             assert 0 <= analysis['overallAlignmentScore'] <= 100
-            assert 0 <= analysis['overallImpactScore'] <= 100
+            assert 0 <= analysis['overallQualityScore'] <= 100
             # Headline coherence features (DocumentScorecard / dashboard / PDF)
             assert 'coherenceIndex' in analysis
             assert 'quadrantDistribution' in analysis['coherenceIndex']
             assert 'strategicNarrative' in analysis
             # Per-goal quadrant classification
             for goal in analysis['goals']:
+                # Every claimed link shows its proof
+                assert goal['linkStrength'] in ('direct', 'partial', 'none')
+                assert bool(goal['links']) == (goal['linkStrength'] != 'none')
+                for link in goal['links']:
+                    assert link['goalQuote'].lower() in goal['goalText'].lower()
+                assert set(goal['criteria']) == {'specific', 'measurable', 'timeBound', 'outcome'}
                 qc = goal['quadrantClassification']
                 assert qc['quadrant'] in (
                     'Strategic Driver', 'Busy Work Trap', 'Rogue Project', 'Distraction'
                 )
+            assert analysis['scoring']['method'] == 'builtin'
             # Employee context from the goals table flows through
             assert analysis['employeeContext']['employeeName'] in ('Alice Tan', 'Ben Lim')
 
@@ -198,8 +205,7 @@ class TestAnalysisContract:
             assert rec['originalClassification'] in (
                 'Strategic Driver', 'Busy Work Trap', 'Rogue Project', 'Distraction'
             )
-            assert 'revisedGoal' in rec
-            assert 'evidence' in rec
+            assert rec['suggestedWording'] and rec['questions'] and rec['gaps']
 
 
 class TestExportEndpoints:

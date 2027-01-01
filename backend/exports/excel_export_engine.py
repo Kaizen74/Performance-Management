@@ -6,10 +6,14 @@ Following openpyxl best practices.
 
 import os
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+
+from scoring.rubric import PERSPECTIVE_NAMES
+
+from .notes import ADVISORY, how_scored
 from openpyxl.chart import RadarChart, Reference, BarChart
 
 
@@ -73,6 +77,7 @@ class ExcelExportEngine:
         self._create_alignment_matrix_sheet()
         self._create_recommendations_sheet()
         self._create_gap_analysis_sheet()
+        self._create_evidence_sheet()
 
         # Remove default sheet if empty
         if 'Sheet' in self.wb.sheetnames and len(self.wb.sheetnames) > 1:
@@ -110,7 +115,7 @@ class ExcelExportEngine:
             ws['B5'] = 0
         ws['A5'].font = Font(bold=True)
 
-        ws['A6'] = "Average Impact Score:"
+        ws['A6'] = "Average Goal Quality Score:"
         if valid_results:
             ws['B6'] = f"=AVERAGE('Employee Details'!F2:F{len(self.results)+1})"
         else:
@@ -124,13 +129,21 @@ class ExcelExportEngine:
             ws['B7'] = 0
         ws['A7'].font = Font(bold=True)
 
+        ws['A8'] = how_scored(self.results)
+        ws['A9'] = ADVISORY
+        for note in ('A8', 'A9'):
+            ws[note].font = Font(italic=True, color='555555')
+            ws[note].alignment = Alignment(wrap_text=True, vertical='top')
+            ws.merge_cells(f'{note}:F{note[1:]}')
+            ws.row_dimensions[int(note[1:])].height = 32
+
         # Score Distribution by Seniority
         ws['A10'] = "Score Distribution by Seniority Level"
         ws['A10'].font = Font(bold=True, size=12)
         ws.merge_cells('A10:F10')
 
         # Headers for seniority breakdown
-        headers = ['Seniority', 'Count', 'Avg Alignment', 'Avg Impact', 'Avg Coherence', 'Avg Composite']
+        headers = ['Seniority', 'Count', 'Avg Alignment', 'Avg Goal Quality', 'Avg Coherence', 'Avg Composite']
         header_fill = PatternFill('solid', fgColor=self.COLORS['header'])
         header_font = Font(bold=True, color=self.COLORS['white'])
 
@@ -147,7 +160,7 @@ class ExcelExportEngine:
             ws.cell(row=row_idx, column=1, value=level.title()).border = self._thin_border
             ws.cell(row=row_idx, column=2, value=stats['count']).border = self._thin_border
             ws.cell(row=row_idx, column=3, value=stats['avg_alignment']).border = self._thin_border
-            ws.cell(row=row_idx, column=4, value=stats['avg_impact']).border = self._thin_border
+            ws.cell(row=row_idx, column=4, value=stats['avg_quality']).border = self._thin_border
             ws.cell(row=row_idx, column=5, value=stats['avg_coherence']).border = self._thin_border
             ws.cell(row=row_idx, column=6, value=stats['avg_composite']).border = self._thin_border
 
@@ -177,7 +190,7 @@ class ExcelExportEngine:
         ws[f'A{cov_row}'] = "Strategic Perspective Coverage"
         ws[f'A{cov_row}'].font = Font(bold=True, size=12)
 
-        cov_headers = ['Perspective', 'Avg Coverage %', 'Status']
+        cov_headers = ['Perspective', 'KPIs With a Linked Goal', 'Status']
         for col, header in enumerate(cov_headers, 1):
             cell = ws.cell(row=cov_row + 1, column=col, value=header)
             cell.font = header_font
@@ -185,25 +198,28 @@ class ExcelExportEngine:
             cell.border = self._thin_border
 
         coverage_stats = self._calculate_perspective_coverage()
-        for row_idx, (perspective, pct) in enumerate(coverage_stats.items(), cov_row + 2):
-            ws.cell(row=row_idx, column=1, value=perspective.capitalize()).border = self._thin_border
-            pct_cell = ws.cell(row=row_idx, column=2, value=f"{pct:.1f}%")
-            pct_cell.border = self._thin_border
+        for row_idx, (perspective, (covered, total)) in enumerate(coverage_stats.items(), cov_row + 2):
+            ws.cell(row=row_idx, column=1, value=PERSPECTIVE_NAMES.get(perspective, perspective)).border = self._thin_border
+            ws.cell(row=row_idx, column=2, value=f"{covered} of {total}").border = self._thin_border
             status_cell = ws.cell(row=row_idx, column=3)
-            if pct >= 80:
-                status_cell.value = "ADEQUATE"
-                status_cell.fill = PatternFill('solid', fgColor=self.COLORS['background'])
-            elif pct >= 50:
-                status_cell.value = "PARTIAL"
+            if not total:
+                status_cell.value = "Not in this strategy"
+            elif covered == total:
+                status_cell.value = "All covered"
+            elif covered:
+                status_cell.value = "Some covered"
                 status_cell.fill = PatternFill('solid', fgColor=self.COLORS['warning'])
             else:
-                status_cell.value = "CRITICAL GAP"
+                status_cell.value = "None covered"
                 status_cell.fill = PatternFill('solid', fgColor=self.COLORS['danger'])
             status_cell.border = self._thin_border
 
         # Auto-fit columns
         for col in range(1, 7):
-            ws.column_dimensions[get_column_letter(col)].width = 18
+            ws.column_dimensions[get_column_letter(col)].width = 18 if col > 1 else 30
+        ws.column_dimensions['B'].width = 24
+        for row in range(5, 8):
+            ws[f'B{row}'].number_format = '0.0'
 
     def _create_employee_details_sheet(self):
         """Create master employee details with all data."""
@@ -216,21 +232,20 @@ class ExcelExportEngine:
             'Department',              # C
             'Seniority Level',         # D
             'Alignment Score',         # E
-            'Impact Score',            # F
+            'Goal Quality Score',      # F
             'Coherence Score',         # G
-            'Role Appropriateness',    # H
+            'Goals With No Link Found',# H
             'Weighted Composite',      # I
             'Tier',                    # J
             'Original Goals',          # K
             'Goal Count',              # L
             'Strategic Coverage %',    # M
-            'Primary Gaps',            # N
+            'What To Fix',             # N
             'Proposed Adjustment 1',   # O
             'Proposed Adjustment 2',   # P
             'Proposed Adjustment 3',   # Q
             'Proposed Adjustment 4',   # R
-            'Proposed Adjustment 5',   # S
-            'Projected New Score'      # T
+            'Proposed Adjustment 5'    # S
         ]
 
         # Write headers with formatting
@@ -264,28 +279,17 @@ class ExcelExportEngine:
 
             # Scores
             alignment = result.get('overallAlignmentScore', 0)
-            impact = result.get('overallImpactScore', 0)
-            coherence = result.get('overallCoherenceScore', 0)
-            if not coherence:
-                coherence = result.get('coherenceIndex', {}).get('score', 0)
-
-            # Role appropriateness: average of per-goal breakdown scores
-            role_scores = [
-                g.get('alignmentScoreBreakdown', {}).get('roleAppropriatenessScore', 0)
-                for g in result.get('goals', [])
-            ]
-            role_scores = [s for s in role_scores if s]
-            role_appropriateness = round(sum(role_scores) / len(role_scores), 1) if role_scores else 0
+            quality = result.get('overallQualityScore', 0)
+            coherence = result.get('coherenceIndex', {}).get('score', 0)
+            unlinked = sum(1 for g in result.get('goals', []) if g.get('assessed') and not g.get('links'))
 
             ws.cell(row=row_idx, column=5, value=alignment)
-            ws.cell(row=row_idx, column=6, value=impact)
+            ws.cell(row=row_idx, column=6, value=quality)
             ws.cell(row=row_idx, column=7, value=coherence)
-            ws.cell(row=row_idx, column=8, value=role_appropriateness)
+            ws.cell(row=row_idx, column=8, value=unlinked)
 
             # Weighted composite score
-            composite = result.get('weightedCompositeScore', 0)
-            if not composite:
-                composite = (alignment * 0.6) + (impact * 0.4)
+            composite = (alignment * 0.6) + (quality * 0.4)
             ws.cell(row=row_idx, column=9, value=round(composite, 1))
 
             # Tier formula based on composite score
@@ -318,20 +322,16 @@ class ExcelExportEngine:
             for i in range(5):
                 if i < len(doc_recs):
                     rec = doc_recs[i]
-                    goal_obj = rec.get('revisedGoal', {}).get('objective', '')
+                    goal_obj = rec.get('suggestedWording', '')
                     ws.cell(row=row_idx, column=15+i, value=goal_obj[:200])
                 else:
                     ws.cell(row=row_idx, column=15+i, value='')
-
-            # Projected new score
-            projected = self.recommendations.get(doc_id, {}).get('projectedNewAlignmentScore', '')
-            ws.cell(row=row_idx, column=20, value=projected if projected else 'N/A')
 
         # Apply score color formatting
         self._apply_score_formatting(ws, len(self.results))
 
         # Auto-fit column widths
-        column_widths = [20, 25, 18, 15, 12, 12, 12, 15, 15, 10, 50, 10, 15, 40, 40, 40, 40, 40, 40, 15]
+        column_widths = [20, 25, 18, 15, 12, 12, 12, 15, 15, 10, 50, 10, 15, 40, 40, 40, 40, 40, 40]
         for col, width in enumerate(column_widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
@@ -376,7 +376,7 @@ class ExcelExportEngine:
         # Rows: Strategic objectives
         for row, (perspective, obj_id, obj_text) in enumerate(objectives, 4):
             # Perspective column
-            ws.cell(row=row, column=1, value=perspective.capitalize()[:12])
+            ws.cell(row=row, column=1, value=PERSPECTIVE_NAMES.get(perspective, perspective))
             ws.cell(row=row, column=2, value=obj_text)
 
             for col, result in enumerate(self.results, 3):
@@ -410,11 +410,11 @@ class ExcelExportEngine:
             'Employee Name',
             'Current Score',
             'Recommendation #',
-            'Revised Goal',
-            'Strategic Linkages',
-            'Projected Score Gain',
-            'Evidence Source',
-            'Implementation Notes'
+            'Original Goal',
+            'What To Fix',
+            'Suggested Wording (fill in the blanks together)',
+            'KPI or Priority',
+            'Questions To Settle'
         ]
 
         header_fill = PatternFill('solid', fgColor=self.COLORS['success'])
@@ -453,30 +453,16 @@ class ExcelExportEngine:
                 ws.cell(row=row_idx, column=2, value=current_score)
                 ws.cell(row=row_idx, column=3, value=i)
 
-                # Revised goal
-                revised_goal = rec.get('revisedGoal', {})
-                goal_text = revised_goal.get('objective', '')
-                ws.cell(row=row_idx, column=4, value=goal_text[:200])
-
-                # Strategic linkages
-                linkages = rec.get('strategicLinkages', [])
-                ws.cell(row=row_idx, column=5, value=", ".join(linkages))
-
-                # Projected score gain
-                gain = rec.get('predictedAlignmentGain', 0)
-                ws.cell(row=row_idx, column=6, value=f"+{gain}" if gain > 0 else str(gain))
-
-                # Evidence
-                evidence = rec.get('evidence', {})
-                ws.cell(row=row_idx, column=7, value=evidence.get('source', 'N/A'))
-
-                # Implementation notes
-                ws.cell(row=row_idx, column=8, value=rec.get('implementationNotes', 'N/A'))
+                ws.cell(row=row_idx, column=4, value=rec.get('originalGoal', ''))
+                ws.cell(row=row_idx, column=5, value=' '.join(rec.get('gaps', [])))
+                ws.cell(row=row_idx, column=6, value=rec.get('suggestedWording', ''))
+                ws.cell(row=row_idx, column=7, value=', '.join(l['itemId'] for l in rec.get('links', [])))
+                ws.cell(row=row_idx, column=8, value=' '.join(rec.get('questions', [])))
 
                 row_idx += 1
 
         # Set column widths
-        column_widths = [20, 12, 15, 50, 20, 15, 30, 40]
+        column_widths = [20, 12, 15, 50, 40, 60, 16, 60]
         for col, width in enumerate(column_widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
@@ -507,7 +493,7 @@ class ExcelExportEngine:
         for row, (obj_id, data) in enumerate(objective_coverage.items(), 4):
             ws.cell(row=row, column=1, value=obj_id).border = self._thin_border
             ws.cell(row=row, column=2, value=data['objective'][:50]).border = self._thin_border
-            ws.cell(row=row, column=3, value=data['perspective'].capitalize()).border = self._thin_border
+            ws.cell(row=row, column=3, value=PERSPECTIVE_NAMES[data['perspective']]).border = self._thin_border
             ws.cell(row=row, column=4, value=data['coverage_count']).border = self._thin_border
 
             covered_names = ", ".join(data['covered_by'][:5])
@@ -548,10 +534,61 @@ class ExcelExportEngine:
         for col, width in enumerate(column_widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
+    def _create_evidence_sheet(self):
+        """One row per goal, with the words behind its score, so any score can be checked."""
+        ws = self.wb.create_sheet("Goal Evidence")
+        headers = [
+            'Employee Name', 'Goal', 'Weight', 'Link', 'KPI or Priority', 'Words in the goal',
+            'Words in the strategy', 'Why', 'Alignment', 'Goal Quality',
+            'Specific', 'Has a target', 'Has a date', 'States a result', 'Type',
+        ]
+        for col, header in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col, value=header)
+            cell.font = Font(bold=True, color=self.COLORS['white'])
+            cell.fill = PatternFill('solid', fgColor=self.COLORS['header'])
+            cell.alignment = Alignment(horizontal='center', wrap_text=True)
+            cell.border = self._thin_border
+        ws.freeze_panes = 'C2'
+
+        labels = {'direct': 'Direct', 'partial': 'Partial', 'none': 'No link found'}
+        row = 2
+        for result in self.results:
+            if 'error' in result:
+                continue
+            person = result.get('employeeContext') or result.get('employeeMetadata') or {}
+            name = person.get('employeeName') or result.get('fileName', 'Unknown')
+            for goal in result.get('goals', []):
+                if not goal.get('assessed', True):
+                    values = [name, goal.get('goalText'), goal.get('weight'), 'Needs a manual look', '', '', '',
+                              goal.get('alignmentRationale')]
+                else:
+                    links = goal.get('links', [])
+                    top = links[0] if links else {}
+                    criteria = goal.get('criteria', {})
+                    values = [
+                        name, goal.get('goalText'), goal.get('weight'), labels.get(goal.get('linkStrength'), ''),
+                        '; '.join(f"{l['itemId']}: {l['itemText']}" for l in links),
+                        top.get('goalQuote'), top.get('strategyQuote'), top.get('reason'),
+                        goal.get('alignmentScore'), goal.get('qualityScore'),
+                        *['Yes' if criteria.get(c, {}).get('met') else 'No'
+                          for c in ('specific', 'measurable', 'timeBound', 'outcome')],
+                        (goal.get('quadrantClassification') or {}).get('quadrant'),
+                    ]
+                for col, value in enumerate(values, 1):
+                    cell = ws.cell(row=row, column=col, value=value)
+                    if isinstance(value, str):
+                        cell.data_type = 's'  # a goal starting with "=" is text, not a formula
+                    cell.alignment = Alignment(wrap_text=True, vertical='top')
+                row += 1
+        for col, width in enumerate([22, 55, 9, 15, 45, 28, 28, 38, 11, 11, 10, 12, 10, 14, 18], 1):
+            ws.column_dimensions[get_column_letter(col)].width = width
+        if row > 2:
+            ws.auto_filter.ref = f'A1:{get_column_letter(len(headers))}{row - 1}'
+
     def _apply_score_formatting(self, ws, num_rows: int):
         """Apply conditional formatting to score columns."""
-        # Score columns: E (Alignment), F (Impact), G (Coherence), H (Role), I (Composite)
-        score_columns = ['E', 'F', 'G', 'H', 'I']
+        # Score columns: E (Alignment), F (Goal quality), G (Coherence), I (Composite)
+        score_columns = ['E', 'F', 'G', 'I']
 
         for row in range(2, num_rows + 2):
             for col in score_columns:
@@ -596,19 +633,19 @@ class ExcelExportEngine:
 
             if level_results:
                 avg_alignment = sum(r.get('overallAlignmentScore', 0) for r in level_results) / len(level_results)
-                avg_impact = sum(r.get('overallImpactScore', 0) for r in level_results) / len(level_results)
+                avg_quality = sum(r.get('overallQualityScore', 0) for r in level_results) / len(level_results)
                 avg_coherence = sum(
-                    r.get('overallCoherenceScore', 0) or r.get('coherenceIndex', {}).get('score', 0)
+                    r.get('coherenceIndex', {}).get('score', 0)
                     for r in level_results
                 ) / len(level_results)
-                avg_composite = (avg_alignment * 0.6) + (avg_impact * 0.4)
+                avg_composite = (avg_alignment * 0.6) + (avg_quality * 0.4)
             else:
-                avg_alignment = avg_impact = avg_coherence = avg_composite = 0
+                avg_alignment = avg_quality = avg_coherence = avg_composite = 0
 
             seniority_data[level] = {
                 'count': len(level_results),
                 'avg_alignment': round(avg_alignment, 1),
-                'avg_impact': round(avg_impact, 1),
+                'avg_quality': round(avg_quality, 1),
                 'avg_coherence': round(avg_coherence, 1),
                 'avg_composite': round(avg_composite, 1)
             }
@@ -622,8 +659,8 @@ class ExcelExportEngine:
 
         for result in valid_results:
             alignment = result.get('overallAlignmentScore', 0)
-            impact = result.get('overallImpactScore', 0)
-            composite = (alignment * 0.6) + (impact * 0.4)
+            quality = result.get('overallQualityScore', 0)
+            composite = (alignment * 0.6) + (quality * 0.4)
 
             if composite >= 80:
                 tier_counts['High'] += 1
@@ -638,22 +675,15 @@ class ExcelExportEngine:
             for tier, count in tier_counts.items()
         }
 
-    def _calculate_perspective_coverage(self) -> Dict[str, float]:
-        """Calculate average coverage per perspective."""
-        perspectives = ['financial', 'customer', 'process', 'learning']
-        coverage_totals = {p: [] for p in perspectives}
-
-        for result in self.results:
-            if 'error' in result:
-                continue
-            coverage = result.get('strategicCoverage', {})
-            for p in perspectives:
-                if p in coverage:
-                    coverage_totals[p].append(coverage[p].get('percentage', 0))
-
+    def _calculate_perspective_coverage(self) -> Dict[str, Tuple[int, int]]:
+        """Per perspective: KPIs and priorities with at least one linked goal, and how many there are."""
+        objectives = self._calculate_objective_coverage().values()
         return {
-            p: sum(values) / len(values) if values else 0
-            for p, values in coverage_totals.items()
+            name: (
+                sum(1 for o in objectives if o['perspective'] == name and o['coverage_count'] > 0),
+                sum(1 for o in objectives if o['perspective'] == name),
+            )
+            for name in PERSPECTIVE_NAMES
         }
 
     def _calculate_objective_coverage(self) -> Dict[str, Dict[str, Any]]:
