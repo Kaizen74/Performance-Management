@@ -8,6 +8,8 @@ import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
+from .tables import plain_tables
+
 
 @dataclass
 class Section:
@@ -55,12 +57,27 @@ class PPTXExtractor:
         # Try markitdown first
         if self.has_markitdown:
             try:
-                return self._extract_with_markitdown(file_path)
+                return {**self._extract_with_markitdown(file_path), 'tables': self._read_tables(file_path)}
             except Exception:
                 pass  # Fall through to fallback
 
         # Fallback to python-pptx
-        return self._extract_with_python_pptx(file_path)
+        return {**self._extract_with_python_pptx(file_path), 'tables': self._read_tables(file_path)}
+
+    @staticmethod
+    def _read_tables(file_path: str) -> List[Dict[str, Any]]:
+        """Tables on slides, including those inside groups of shapes."""
+        def tables(shapes):
+            for shape in shapes:
+                if hasattr(shape, 'shapes'):
+                    yield from tables(shape.shapes)
+                elif getattr(shape, 'has_table', False):
+                    yield [[cell.text for cell in row.cells] for row in shape.table.rows]
+        try:
+            from pptx import Presentation
+            return plain_tables(t for slide in Presentation(file_path).slides for t in tables(slide.shapes))
+        except Exception:
+            return []  # the words are already read; tables only add to them
 
     def _extract_with_markitdown(self, file_path: str) -> Dict[str, Any]:
         """

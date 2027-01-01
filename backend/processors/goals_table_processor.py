@@ -216,6 +216,13 @@ class GoalsTableProcessor:
         # Extract employee goals
         employee_records = self._extract_employee_goals(df, column_mapping)
 
+        if not any(column_mapping[key] for key in (
+                'all_goal_text_columns', 'goal_columns', 'goal_description_columns', 'goal_title_columns')):
+            headings = ', '.join(str(c) for c in list(df.columns)[:12])
+            raise ValueError(
+                'No goals were found. The file needs a column with "Goal", "KPI" or "Objective" in its heading, '
+                f'with the headings in the first row. The headings found are: {headings}')
+
         # Convert to output format
         return {
             'employeeCount': len(employee_records),
@@ -262,6 +269,11 @@ class GoalsTableProcessor:
                 raise ValueError(f"Unsupported file type. Use CSV or Excel (.xlsx, .xls)")
 
         except Exception as e:
+            reason = str(e).lower()
+            if 'password' in reason or 'encrypted' in reason:
+                raise ValueError("This Excel file has a password. Remove the password in Excel, save it and upload it again.")
+            if 'format cannot be determined' in reason or 'not a zip file' in reason or 'bof' in reason:
+                raise ValueError("This is not a working Excel file. Open it in Excel, save it as .xlsx and upload it again.")
             raise ValueError(f"Failed to read file: {str(e)}")
 
     def _cascade_columns(self, df) -> Dict[str, List[Any]]:

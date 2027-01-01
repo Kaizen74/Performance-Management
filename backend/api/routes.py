@@ -30,6 +30,7 @@ from analyzers import (
 from scoring import BuiltInChecker, strategy_items
 from scoring.benchmark import build_rating_sheet, compare, read_rating_sheet, tool_ratings
 from exports import ExcelExportEngine, PDFExportEngine
+from exports.notes import read_by
 from exports.templates import build_template, goals_to_complete
 from review import same_as_saved, snapshot
 from store import Busy, Workspace
@@ -300,6 +301,7 @@ def open_workspace(ws: Workspace = Depends(editor)):
         "goalDocuments": [{"documentId": d['documentId'], "fileName": d['fileName'], "documentType": 'goals'}
                           for d in ws.documents_of('goals')],
         "framework": ws.framework or None,
+        "readBy": read_by(list(ws.analyses.values())),
         "analyses": [*ws.analyses.values(), *ws.failures],
         "cascade": ws.cascade or None,
         "coaching": ws.coaching,

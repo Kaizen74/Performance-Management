@@ -89,8 +89,13 @@ Good results depend mostly on these two files. Allow more time for them than for
 
 ### Prepare the strategy
 
-On the strategy page, choose **Download blank template**. You can also upload a PDF, Word or
-PowerPoint file, but the template gives the best results.
+On the strategy page, choose **Download blank template**. It gives the best results.
+
+You can also upload a PDF, Word or PowerPoint file. The built-in checker finds KPIs in three
+places: a list under a heading such as "Strategic priorities", a list under each scorecard heading
+(Financial, Customer, Internal Process, Learning & Growth), or a table with a KPI column and a
+target or perspective column. It can miss KPIs inside paragraphs or pictures. Put whose strategy it
+is in the title, such as "Sales Department Strategy 2027".
 
 - **List 5 to 15 KPIs or priorities, one per row.** A long list makes every goal look linked
   to something.
@@ -475,6 +480,7 @@ tests/test_recommendations.py          coaching questions and group summary
 tests/test_strategy_synthesizer.py     reading strategies, company or department
 tests/test_goals_table_processor.py    reading HR tables, seniority
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
+tests/test_ordinary_files.py           strategies and goals laid out the way people write them
 tests/test_excel_export.py             Excel and PDF reports
 tests/test_no_private_files.py         no goals or strategy files in this public repository
 tests/test_api_routes.py               the whole journey, upload to export

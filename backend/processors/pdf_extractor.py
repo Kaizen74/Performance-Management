@@ -7,6 +7,8 @@ import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
+from .tables import plain_tables
+
 
 @dataclass
 class Section:
@@ -79,7 +81,8 @@ class PDFExtractor:
                                 'data': table
                             })
 
-                full_text = "\n\n".join(all_text)
+                # Bullets in some fonts come out as a code, such as (cid:127)
+                full_text = re.sub(r'^(\s*)\(cid:\d+\)', '\\1\u2022', "\n\n".join(all_text), flags=re.M)
 
                 # Parse sections from text
                 sections = self._parse_sections(full_text)
@@ -92,6 +95,7 @@ class PDFExtractor:
                 return {
                     'extractedText': full_text,
                     'structuredSections': [asdict(s) for s in sections],
+                    'tables': plain_tables(self._joined(all_tables)),
                     'metadata': {
                         'pageCount': page_count,
                         'wordCount': len(full_text.split()),
@@ -179,6 +183,24 @@ class PDFExtractor:
                     return (heading_text, hierarchy)
 
         return None
+
+    @staticmethod
+    def _joined(tables: List[Dict]) -> List[List[List]]:
+        """A table that runs on to the next page continues there without its headings."""
+        joined: List[List[List]] = []
+        page = None
+        for table in tables:
+            rows = [row for row in table['data'] if row]
+            if not rows:
+                continue
+            last = joined[-1] if joined else None
+            if last and table['page'] == page + 1 and len(rows[0]) == len(last[0]):
+                # Headings repeated at the top of each page are not another row
+                last.extend(rows[1:] if rows[0] == last[0] else rows)
+            else:
+                joined.append(list(rows))
+            page = table['page']
+        return joined
 
     def _tables_to_text(self, tables: List[Dict]) -> str:
         """

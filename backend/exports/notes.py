@@ -1,6 +1,6 @@
 """Wording shared by every report, so readers know what a score is and is not."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from analyzers.claude_client import model_name
 
@@ -10,13 +10,21 @@ ADVISORY = (
 )
 
 
+def read_by(results: List[Dict[str, Any]]) -> Optional[str]:
+    """Who read these goals, which may not be the model chosen for the next run."""
+    used = [r['scoring'] for r in results if 'error' not in r and r.get('scoring')]
+    claude = next((s for s in used if s.get('method') == 'claude'), None)
+    if claude:
+        return model_name(claude.get('model'))
+    return 'the built-in checker' if any(s.get('method') == 'builtin' for s in used) else None
+
+
 def how_scored(results: List[Dict[str, Any]]) -> str:
     """One line on how the scores were produced."""
-    methods = {(r.get('scoring') or {}).get('method') for r in results if 'error' not in r}
-    if 'claude' in methods:
-        model = next(r['scoring'].get('model') for r in results if (r.get('scoring') or {}).get('method') == 'claude')
-        return f'Goals read by {model_name(model)}. Quotes checked and scores calculated by fixed rules.'
-    if 'builtin' in methods:
+    reader = read_by(results)
+    if reader and reader != 'the built-in checker':
+        return f'Goals read by {reader}. Quotes checked and scores calculated by fixed rules.'
+    if reader:
         return ('Goals read by the built-in checker, which matches words and common synonyms. '
                 'It can miss links that are worded very differently.')
     return 'Scoring method not recorded.'

@@ -254,6 +254,8 @@ export interface WorkspaceState {
   strategyDocuments: ProcessedDocument[];
   goalDocuments: ProcessedDocument[];
   framework: StrategicFramework | null;
+  /** Who read the goals: a Claude model's name, or the built-in checker */
+  readBy: string | null;
   analyses: GoalAnalysis[];
   cascade: Cascade | null;
   coaching: Record<string, CoachingSet>;
@@ -281,8 +283,10 @@ export type AnalysisStep =
 interface AnalysisState {
   /** Empty means the built-in checker. Kept in memory only, so it is gone when the tab closes. */
   apiKey: string;
-  /** The Claude model that reads the goals. Null with the built-in checker. */
+  /** The Claude model chosen for the next run. Null with the built-in checker. */
   model: ClaudeModel | null;
+  /** Who read the goals on screen, which may not be the model chosen now */
+  readBy: string | null;
   /** False after opening saved work, because the key and choice are never saved */
   readerChosen: boolean;
   /** Where the Setup screen leads */
@@ -332,6 +336,7 @@ try {
 const initialState: AnalysisState = {
   apiKey: '',
   model: null,
+  readBy: null,
   readerChosen: false,
   afterSetup: 'uploadStrategy',
   runRequested: false,
@@ -386,6 +391,7 @@ export function AnalysisProvider({ children, start = 'apiConfig' }: { children: 
       strategyDocuments: saved.strategyDocuments,
       goalDocuments: saved.goalDocuments,
       strategicFramework: saved.framework,
+      readBy: saved.readBy,
       goalAnalyses: saved.analyses.filter(a => !a.error),
       failedAnalyses: saved.analyses.filter(a => a.error),
       cascade: saved.cascade,

@@ -283,6 +283,19 @@ class TestBackgroundRuns:
         assert wait(admin, 'done')['canContinue'] is False
         assert Slow.read == ['Grow store 7 sales by 9% by June 2027']
 
+    def test_changing_the_reader_reads_the_strategy_again_too(self, admin, monkeypatch):
+        Slow.fail_on = 'store 7 '
+        load(admin, self.MANY)
+        admin.post('/api/analyze', json={'api_key': ''})
+        wait(admin, 'done')
+        before = admin.get('/api/workspace').json()['framework']['metadata']['frameworkId']
+        Slow.read, Slow.fail_on = [], None
+        monkeypatch.setattr(Slow, 'model', 'another', raising=False)
+        admin.post('/api/analyze', json={'api_key': ''})
+        wait(admin, 'done')
+        assert admin.get('/api/workspace').json()['framework']['metadata']['frameworkId'] != before
+        assert len(Slow.read) == 60
+
     def test_a_new_file_starts_again(self, admin):
         Slow.fail_on = 'store 7 '
         load(admin, self.MANY)

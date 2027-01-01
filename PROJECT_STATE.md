@@ -89,6 +89,23 @@ they come from.
 
 ---
 
+## Full mock test, and what it fixed
+
+The whole app was tested as a user would use it: every file type, the guide's steps, both readers,
+stopping and continuing, the HR-rater check, 1,000 people, three screen sizes, the laptop version
+and the Docker version.
+
+| Found | Now |
+|---|---|
+| Without an API key, Word, PowerPoint and PDF strategies with scorecard headings or tables gave no KPIs, or untidy ones | Read correctly |
+| A Word document's title was lost, so a department's strategy could pass as the company's | Title is read |
+| Old `.xls` goals files could not be opened | They open |
+| A goals file with no goals column was accepted | Refused, with what to fix |
+| A double start at the same moment could crash one copy | One copy opens |
+| The results page named the model chosen now, not the one that read the goals | Names the right one |
+
+---
+
 ## Not verified yet
 
 1. **The start file on a real Windows laptop.** Its parts are checked to exist for Windows, and
@@ -115,7 +132,8 @@ they come from.
    print correctly in the PDF. Excel is fine.
 5. **No frontend unit tests.** The screens are covered by type checking, the contract
    test, a production build and a scripted browser walk-through.
-6. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
+6. **The PDF report has tables but no charts.** The results page on screen has both.
+7. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
    otherwise identical long sentence, can still be called a copy.
 
 ---
