@@ -6,6 +6,18 @@ accidental.
 
 ---
 
+## 2027-01-01 (charts in the PDF)
+
+**The PDF draws the results page's charts itself, as shapes and text.**
+No picture of the screen is taken, so the report stays sharp in print, can be searched, and needs
+no new parts. The cost is the same counting in two languages, which a test holds together.
+
+**Average alignment is gone from the PDF, as it already was from the screen.**
+One average hid which KPIs have no goals. The reports also now say "Direct link" and "Partial
+link", the words on screen, instead of "Would move a KPI" and "Same area only".
+
+---
+
 ## 2027-01-01 (full mock test)
 
 **Without an API key, perspective headings count only as a set.**

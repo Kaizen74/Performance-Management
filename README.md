@@ -148,8 +148,8 @@ them again.
 Read from the whole group down to one person, in this order:
 
 1. **Is anyone missing?** A yellow box at the top lists people the app could not read.
-2. **Goals by link to the strategy.** How many goals would move a KPI, sit in the same area,
-   or have no link. If more than half have no link, suspect the file before the people: add
+2. **Goals by link to the strategy.** How many goals would move a KPI (a direct link), sit in the
+   same area (a partial link), or have no link. If more than half have no link, suspect the file before the people: add
    keywords and run again.
 3. **Goals behind each KPI.** Which KPIs carry the most goals, and which have none. Choose
    a bar to see the goals themselves.
@@ -249,6 +249,8 @@ them.
 | Managers | Review goals with their people | Sit together at **Team Reviews**, or send their part of the Excel report |
 | Frontline supervisors | Agree and update the team card | The printed card |
 | HR raters | Check the app's judgement | The rating sheet, without names |
+
+The PDF report opens with the same key figures and charts as the results page, ready to present.
 
 The Excel and PDF reports contain names or codes, so send each person only what they may see.
 
@@ -482,6 +484,7 @@ tests/test_goals_table_processor.py    reading HR tables, seniority
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
 tests/test_ordinary_files.py           strategies and goals laid out the way people write them
 tests/test_excel_export.py             Excel and PDF reports
+tests/test_pdf_charts.py               the PDF's charts match the results page
 tests/test_no_private_files.py         no goals or strategy files in this public repository
 tests/test_api_routes.py               the whole journey, upload to export
 ```

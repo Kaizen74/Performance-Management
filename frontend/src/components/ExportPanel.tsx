@@ -24,8 +24,8 @@ const REPORTS = [
     use: 'For presenting to leaders',
     file: 'strategic_goal_alignment_report.pdf',
     contents: [
-      'Key figures for the group',
-      'Goals by link to the strategy',
+      'Key figures and goals by link to the strategy',
+      'Charts of the goals behind each KPI, and the teams they come from',
       'Line of sight and KPI owners',
       'A list of people by name, without scores',
       'Questions for the first five people coached',

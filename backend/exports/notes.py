@@ -36,7 +36,8 @@ def link_counts(results: List[Dict[str, Any]]) -> Dict[str, int]:
     return {label: sum(g['linkStrength'] == strength for g in goals) for strength, label in LINK_LABELS.items()}
 
 
-LINK_LABELS = {'direct': 'Would move a KPI', 'partial': 'Same area only', 'none': 'No link found'}
+# The same words on screen (frontend/src/lib/scoring.ts) and in the reports
+LINK_LABELS = {'direct': 'Direct link', 'partial': 'Partial link', 'none': 'No link found'}
 
 # The same words on screen (frontend/src/lib/cascade.ts) and in the reports
 STEP_LABELS = {
