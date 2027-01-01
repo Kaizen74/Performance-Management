@@ -5,8 +5,8 @@ anyone's memory disagree, this file wins.
 
 - **Last updated:** 2027-01-01
 - **Branch:** `claude/build-sgaa-app-01D4Ve5ACzbQiBeJk4yqcvfZ`
-- **Status:** Phases 1 and 2 are built. The app is ready to trial with practice data on one
-  computer. It is not ready for real decisions or for sharing on a network.
+- **Status:** Phases 1, 2 and 3 are built. The app is ready to trial with practice data. Before
+  real goals or sharing on a network, see "Deployment notes" in the README.
 - **Checks:** run `./run_checks.sh`. All steps were green at the last update.
 
 ---
@@ -67,6 +67,20 @@ new work — never build on a broken base.
 
 ---
 
+## Phase 3: practical, and ready for more people
+
+| Area | What changed |
+|---|---|
+| **Coaching** | Questions replace app-written wording. People write their own and check it. |
+| **Team reviews** | Managers see what to ask and record keep, change or drop. No scores. |
+| **Team card** | One printed A4 page of shared goals for frontline teams, in any language. |
+| **Quarterly check** | Save a check, carry decisions into the next file, and see what moved. |
+| **Access** | Logins, separate workspaces, and a manager role limited to their own team. |
+| **Volume** | Analyses run in the background. They can be stopped, continued and survive a restart. |
+| **Fairness** | The ranked list and the bands for people are gone. |
+
+---
+
 ## Not verified yet
 
 1. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
@@ -74,14 +88,17 @@ new work — never build on a broken base.
 2. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
    Until then, treat scores as a first look. The same goes for the line-of-sight labels,
    which HR raters have not checked either.
+3. **How long Claude takes for a large group.** The background run was tested with the
+   built-in checker. Claude will be much slower.
+4. **Real managers and frontline teams.** Nobody has tried the review page or the card yet.
 
 ---
 
 ## Known limitations
 
-1. **One person at a time.** Uploads live in memory in `backend/api/routes.py`. A
-   second person's upload replaces the first. There are no logins.
-2. **Large files run in one go.** There is no queue, so the browser tab must stay open.
+1. **No single sign-on and no access log.** Accounts live in the app, and it does not record
+   who looked at what.
+2. **One copy of the backend.** Running two would mix up their data.
 3. **The built-in checker matches words.** English only. It misses links that are
    worded differently, and keywords in the scorecard help it most.
 4. **PDF reports use a Latin font.** Names or goals in scripts such as Chinese do not
@@ -95,7 +112,9 @@ new work — never build on a broken base.
 
 ## Next
 
-Not started. Each needs the owner's go-ahead.
+Every approved phase is built. The next steps are for people rather than code:
 
-- **Phase 3:** coaching prompts, manager and frontline versions, quarterly recheck,
-  logins, separate workspaces, background runs, and removing the ranked employee list.
+- Have two HR partners rate about 150 anonymised goals.
+- Try a small group with a real Claude key.
+- Let two or three managers and one frontline team try their pages, and say what to change.
+- Get the legal and data-protection review before real goals go in.

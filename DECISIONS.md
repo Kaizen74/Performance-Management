@@ -6,6 +6,47 @@ accidental.
 
 ---
 
+## 2027-01-01 (Phase 3)
+
+**The app asks and never writes goals.**
+Suggested wording is gone from the screens, both reports and Claude's instructions. In the
+experiment behind this, people acted less on goals written for them. Questions from Claude
+are checked: anything that is not a question, or holds a figure nobody gave, is dropped.
+
+**No ranking, and no bands for people.**
+The list is in name order without scores. "Tier" counted people as high, moderate or low;
+the same place now counts goals by their link. The Tier, Weighted Composite and Proposed
+Adjustment columns are gone from Excel, and the tests that expected them were changed to
+check that they stay out. Excel still holds each person's scores, as evidence.
+
+**A manager's page shows no scores.**
+It is for a conversation. A number beside a name would turn it into a verdict.
+
+**The Manager column decides who sees whom.**
+It is already in the goals file, so access stays right when teams change. The cost: a
+manager's name must match, and two managers with one name must use codes.
+
+**Administrators do not see goals by default.**
+Running the app and reading people's goals are different jobs.
+
+**One SQLite file, and no new software.**
+It needs no database server, survives a restart, and is enough for an HR team. Goals are
+stored as plain text, so the disk must be encrypted. Rejected for now: a separate database
+server and company single sign-on, which need IT decisions.
+
+**Runs carry on without the browser, and continue where they stopped.**
+People already read are kept every ten, so nobody is paid for twice. Results on screen
+stay until the new ones are complete, so a failed run loses nothing.
+
+**Movement is counted in goals and KPIs.**
+Showing a person gaining or losing points would be ranking by another name. Joiners and
+leavers are left out of the comparison.
+
+**The team card is printed by the browser.**
+That way it works in any script. The PDF report's font covers only Latin letters.
+
+---
+
 ## 2027-01-01 (after Phase 2)
 
 **The repository stays public, so documents are blocked from it.**

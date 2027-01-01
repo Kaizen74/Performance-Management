@@ -20,9 +20,12 @@ pay or promotion.
 | **1. Setup** | Choose who reads the goals: Claude Opus or Claude Sonnet (needs an Anthropic API key), or the built-in checker (free, no key). |
 | **2. Strategy** | Upload PDF, Word, PowerPoint or Excel. The app lists the KPIs and priorities it finds and adds none of its own. |
 | **3. Goals** | Upload a CSV or Excel export from your HR system. The SAP SuccessFactors layout works as it is. |
-| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, suggested wording, and the KPIs nobody has picked up. **Line of Sight** follows each goal up to the strategy. |
-| **5. Check** | Compare the app with two HR raters before you rely on it. |
-| **6. Export** | Download an Excel workbook and a PDF report. |
+| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, and the KPIs nobody has picked up. **Line of Sight** follows each goal up to the strategy. |
+| **5. Talk** | Managers get questions to ask and record what was agreed. Frontline teams get a one-page goal card. |
+| **6. Recheck** | Each quarter, keep, change or drop each goal and see what moved. |
+| **7. Export** | Download an Excel workbook and a PDF report. |
+
+Before you rely on the scores, compare the app with two HR raters (see below).
 
 ### Templates
 
@@ -76,6 +79,51 @@ lists KPIs with no owner or several, shared work only one side has confirmed, ri
 targets with no guardrail, and mistakes in the file such as an ID nobody uses. An owner's
 reason is taken at their word, so the page asks the reader to check it.
 
+### Coaching, not writing
+
+The app asks questions and never writes a goal. People act more on goals they wrote
+themselves. Open a person's page and choose **Questions to talk about**. They can type
+their own wording there and check it against the same rules. If Claude answers with a
+statement, or a figure nobody gave, the app drops it.
+
+People are listed by name, never ranked, and no score appears beside a name in the list,
+the team review or the PDF. Scores are on each person's own page and in the Excel
+workbook.
+
+### Team reviews and the team card
+
+**Team Reviews** shows a manager their people's goals, what to ask about each, and three
+choices: keep, change or drop. The Manager column of the goals file decides who is in
+which team.
+
+**Team card** is for teams without a desk. The supervisor agrees up to three shared goals
+with the team, in any language, and prints one A4 page with a box for each week's result.
+Saving it as a PDF puts it on phones. It names nobody.
+
+### Quarterly check
+
+1. Managers record keep, change or drop for each goal.
+2. Save the check. This keeps the goals, links and decisions.
+3. Download the next goals file. Dropped goals are gone and agreed wording is in place.
+4. Next quarter, upload the updated file. The page shows which goals changed, which KPIs
+   gained or lost an owner, and what was agreed but not done.
+
+Movement counts goals and KPIs, not people's points. Joiners and leavers are counted
+apart. If you upload a new file without saving, decisions already made are saved for you.
+
+### Who sees what
+
+| Role | Sees |
+|---|---|
+| Administrator | Accounts and workspaces. Goals only in workspaces they also belong to. |
+| Editor | Everything in their workspace |
+| Manager | Only the people who name them in the Manager column: reviews and the team card, without scores |
+
+A workspace holds one group's strategy, goals and results, and nothing is shared between
+workspaces. The first person to open the app creates the administrator account, then adds
+others under **People and workspaces**. Use codes instead of names if two managers share
+a name, or each would see the other's team.
+
 ### Company, department or team strategy
 
 The app uses your answer in the strategy template's "About" tab. For other documents it
@@ -121,7 +169,7 @@ achievable and right for the role is left to the manager.
 | Cost | Charged by Anthropic per use | Free |
 | Reads | Meaning, in any language | English words and common synonyms |
 | Main weakness | Needs a key and internet access | Misses links that are worded very differently |
-| What leaves your computer | Strategy and goal text, including the "It moves because" reasons. Names are not sent unless a goal contains one. Job title and department are sent only for wording suggestions. | Nothing |
+| What leaves your computer | Strategy and goal text, including the "It moves because" reasons. Names are not sent unless a goal contains one. Job title and department are sent only for coaching questions. | Nothing |
 
 ### Checking it against people
 
@@ -150,10 +198,10 @@ cd Performance-Management
 docker compose -f deployment/docker/docker-compose.yml up --build
 ```
 
-Then open **http://localhost** in your browser.
+Then open **http://localhost** in your browser and create the first account.
 
-The app opens only on the computer that runs it, because it has no login yet.
-The backend API is on http://localhost:8000 (interactive docs at
+The app opens only on the computer that runs it. To share it, read
+[Deployment notes](#deployment-notes) first. The backend API is on http://localhost:8000 (interactive docs at
 http://localhost:8000/docs).
 
 To stop:
@@ -161,6 +209,9 @@ To stop:
 ```bash
 docker compose -f deployment/docker/docker-compose.yml down
 ```
+
+Accounts, goals and results are kept for next time. Adding `-v` to that command deletes
+them for good.
 
 ### Option B — Local development
 
@@ -204,6 +255,7 @@ cp .env.example .env
 |---|---|---|
 | `USE_MOCK` | `true` | `true` lets people without a key use the built-in checker. `false` requires a key. |
 | `SGAA_MODEL` | not set | Adds another Claude model to the Setup screen and makes it the first choice. Use it when a newer Opus comes out. |
+| `SGAA_DATA` | `data` folder | Where accounts, goals and results are saved when you run without Docker. |
 | `SGAA_GRADES` | not set | Your own grade names, used only to filter results by seniority. `.env.example` shows the format. |
 
 Docker reads `.env` by itself. For local development, set the variable in the
@@ -219,7 +271,9 @@ and is not saved in either place.
 |---|---|
 | Strategy documents per analysis | 5 |
 | Employees per analysis | 500 |
-| Parallel analysis workers | 5 |
+| People read at the same time, per analysis | 5 |
+| Analyses running at the same time | 3, and others wait |
+| Signed in without using a password again | 12 hours |
 | Supported strategy formats | PDF, DOCX, PPTX, XLSX |
 | Supported goals-table formats | CSV, XLSX, XLS |
 
@@ -245,12 +299,14 @@ and made-up quotes must be rejected. If one fails, do not use the scores.
 ```
 tests/test_scoring_controls.py         known answers the scoring must get right
 tests/test_claude_client.py            the Claude path, against a stand-in server
+tests/test_access.py                   logins, separate workspaces, background runs
+tests/test_reviews.py                  team reviews, team card, quarterly check
 tests/test_cascade.py                  line of sight: cases with known answers
 tests/test_frontend_contract.py        screens and server agree on fields, words and addresses
 tests/test_templates.py                the download templates, filled in and uploaded
 tests/test_benchmark.py                the check against two HR raters
 tests/test_alignment_analyzer.py       results format, coverage, batches
-tests/test_recommendations.py          suggested wording and group summary
+tests/test_recommendations.py          coaching questions and group summary
 tests/test_strategy_synthesizer.py     reading strategies, company or department
 tests/test_goals_table_processor.py    reading HR tables, seniority
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
@@ -267,27 +323,30 @@ Base URL `/api`. Interactive documentation is served at `/docs`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `POST` | `/test-connection` | Check an API key and model, or that the built-in checker is allowed |
-| `POST` | `/upload/goals-table` | Upload a CSV/Excel goals export |
-| `POST` | `/upload/{document_type}` | Upload a `strategy` or `goals` document |
-| `GET` | `/documents` | List uploaded documents |
-| `GET` | `/documents/{id}` | Fetch one document |
+| `GET` `POST` `DELETE` | `/session` | Who is signed in; sign in; sign out |
+| `POST` | `/session/setup` · `/session/password` | Create the first account; change your password |
+| `GET` `POST` `PUT` `DELETE` | `/accounts` · `/workspaces` | Administrators manage people and workspaces |
+| `GET` | `/workspace` | Everything saved in the workspace |
+| `GET` | `/models` · `/templates/{strategy or goals}` | Models on offer; templates, with `?example=true` for the filled-in one |
+| `POST` | `/test-connection` | Check an API key and model |
+| `POST` | `/upload/strategy` · `/upload/goals-table` | Upload files |
 | `DELETE` | `/documents/{id}` | Remove a document |
-| `POST` | `/analyze/strategy` | Synthesize the strategic framework |
-| `POST` | `/analyze/goals` | Score goals against the framework |
-| `GET` | `/framework` | Fetch the current framework |
-| `GET` | `/analyses` · `/analyses/{id}` | Fetch analysis results |
-| `POST` | `/recommendations/{document_id}` | Suggested wording for one employee |
-| `POST` · `GET` | `/recommendations/portfolio` | Portfolio-wide recommendations |
-| `GET` | `/cascade` | How goals connect to each other and to the strategy |
-| `GET` | `/cascade/workbook` | The analysed goals in the template, ready to complete |
-| `GET` | `/models` | The Claude models on offer |
-| `GET` | `/templates/{strategy or goals}` | Download a template; add `?example=true` for the filled-in one |
-| `GET` | `/benchmark/sheet` | Blank rating sheet for HR raters |
-| `POST` | `/benchmark/compare` | Compare two finished sheets with the app |
+| `POST` `GET` `DELETE` | `/analyze` | Start or continue a background analysis; see how far it is; stop it |
+| `POST` | `/analyze/strategy` · `/analyze/goals` | The same two steps, waiting for the answer |
+| `POST` | `/coaching/{document_id}` | Questions for one person |
+| `POST` | `/recommendations/portfolio` | Summary for the whole group |
+| `GET` | `/cascade` · `/cascade/workbook` | Line of sight; the goals ready to complete |
+| `GET` | `/teams` · `/team` | Teams and one team's review |
+| `PUT` `POST` | `/team/decision` · `/team/wording` | Record a decision; check someone's own wording |
+| `GET` `PUT` | `/team/card` | The team goal card |
+| `GET` `POST` `DELETE` | `/checks` | Saved checks |
+| `GET` | `/movement` · `/goals/next` | What moved since a check; the next goals file |
+| `GET` `POST` | `/benchmark/sheet` · `/benchmark/compare` | The check against two HR raters |
 | `POST` | `/export/excel` · `/export/pdf` | Generate reports |
-| `GET` | `/export/status` | Whether an export is available yet |
-| `POST` | `/reset` | Clear all server-side state |
+| `POST` | `/reset` | Empty the workspace |
+
+Every route except the session routes needs a sign-in. With more than one workspace, name
+it in an `X-Workspace` header.
 
 ---
 
@@ -299,7 +358,10 @@ backend/
   api/routes.py            all HTTP endpoints
   processors/              PDF / DOCX / PPTX / XLSX / goals-table extraction
   scoring/                 evidence checks, scoring rules, line of sight, built-in checker, HR check
-  analyzers/               Claude calls, strategy reading, analysis, suggestions
+  analyzers/               Claude calls, strategy reading, analysis, coaching
+  review/                  team reviews, team card, movement between checks
+  store/                   accounts, workspaces and everything saved on disk
+  reset_password.py        a way back in for a locked-out administrator
   exports/                 Excel and PDF report engines
 frontend/
   src/components/          UI panels, dashboard, scorecards, charts
@@ -324,17 +386,26 @@ never upload one there. Keep real files outside this folder.
 
 ## Deployment notes
 
-**It is not ready to share on a network.** Three things are missing: logins, separate
-workspaces, and a queue for large files. Anyone who can open the app sees the last
-upload, and a second person's upload replaces the first. Use it on one computer,
-with one person at a time, until those are built.
+**On one computer** it is ready to trial as it is.
 
-Uploads and results are kept in memory only. They are gone when the app stops.
+**To share it with others**, your IT team needs to:
 
-If your IT team later puts it on a server, they also need HTTPS, their own address
-in `allow_origins` in `backend/main.py`, and an AI-in-HR review. Goal scoring of
-identifiable employees may count as high-risk under the EU AI Act, so ask legal
-counsel before using it in EU countries.
+1. **Create the first account before opening it to anyone.** Whoever gets there first
+   becomes the administrator.
+2. **Put HTTPS in front of it.** Without it, passwords and goals cross the network
+   unprotected. Point an HTTPS server on the same machine at `http://127.0.0.1:80` and have
+   it send `X-Forwarded-Proto: https`.
+3. **Keep the data on an encrypted disk, and back it up.** Goals and results are stored as
+   plain text. Passwords are scrambled, and Anthropic keys are never stored. In Docker the
+   data is in the `sgaa-data` volume; otherwise it is in the `data` folder.
+4. **Run one copy of the backend.** Two copies would not see each other's changes.
+
+**Before using real employee goals**, get a legal and data-protection review. The app now
+keeps named people's goals and what was agreed about them. Decide who may see them, how
+long to keep them, and how employees are told. Goal scoring of identifiable employees may
+count as high-risk under the EU AI Act, so ask counsel before using it in EU countries.
+
+There is no single sign-on, and no log of who looked at what.
 
 ---
 
@@ -347,6 +418,10 @@ counsel before using it in EU countries.
 | "No KPIs or priorities were found in the strategy" | Upload a document that lists them, or use the strategy template. |
 | "The app server did not respond" | The backend is not running. Check `docker compose -f deployment/docker/docker-compose.yml logs backend`. |
 | "... could not be analysed and are missing from these results" | Their goal cells are empty, or the text is not English and you used the built-in checker. |
+| The administrator forgot their password | On the computer that runs the app: `docker compose -f deployment/docker/docker-compose.yml exec backend python reset_password.py NAME`. It prints a temporary password. |
+| A manager sees "Nobody in the goals file names ..." | Their name under **People and workspaces** must match the Manager column. |
+| "An analysis is running in this workspace" | Wait for it, or stop it on the progress page. Files cannot change under a run. |
+| An analysis stopped halfway | Press **Continue**. People already read are kept and are not charged for again. |
 | Many goals show "No link found" | Add keywords to the scorecard, or use Claude. Some goals really have no link. |
 | Scores changed after switching reader | Claude and the built-in checker find different links. Compare like with like. |
 | Docker says port 80 or 8000 is in use | Another program is using it. Stop that program and start again. |
