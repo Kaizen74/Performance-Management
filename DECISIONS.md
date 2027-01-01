@@ -6,6 +6,23 @@ accidental.
 
 ---
 
+## 2027-01-01 (second full mock test)
+
+**A goal never vanishes or changes owner without a word.**
+Each case ends in one of three ways: the goal is placed correctly, the upload page says what the
+app assumed, or the upload stops and says what to fix. A name written once covers the rows below
+it, with a note. A goal above every name, or a CSV row with a shifted column, stops the upload.
+
+**People who share a name are told apart by their IDs.**
+Only an ID for people counts. A plain "ID" column may number the rows, so it does not.
+
+**Text from uploaded files stays text in the Excel report.**
+A cell that starts with "=" used to become a live formula. Only the report's three averages are.
+
+**Files over 500 people are refused at upload,** not after the analysis starts.
+
+---
+
 ## 2027-01-01 (a KPI's own name)
 
 **A goal that repeats a KPI's full name always links to that KPI.**

@@ -114,6 +114,24 @@ and the Docker version.
 
 ---
 
+## Second full mock test, and what it fixed
+
+Every journey passed again. Untidy files of the kind people really make did not:
+
+| Found | Now |
+|---|---|
+| Goals below a name written once, or merged, were lost | Kept, with a note on the upload page |
+| Two people with one name became one person | Told apart by their IDs |
+| An unquoted comma in a CSV shifted the columns, and a goal became a person | Refused, with the row number |
+| CSVs with semicolons, tabs or Unicode were misread or refused | Read |
+| Title rows above the headings stopped the upload | Skipped |
+| Weights shown as 60% in Excel appeared as 0.6% | 60% |
+| Text starting with "=" ran as a formula in the Excel report | Stays text |
+| A broken PowerPoint file was read as text, and other errors were technical | Refused in plain words |
+| Two workspaces could share a name | Refused |
+
+---
+
 ## Not verified yet
 
 1. **The start file on a real Windows laptop.** Its parts are checked to exist for Windows, and

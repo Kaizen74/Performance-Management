@@ -4,7 +4,9 @@ Handles multi-format document ingestion and text extraction.
 """
 
 import os
+import re
 import uuid
+import zipfile
 from datetime import datetime
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, asdict
@@ -104,7 +106,7 @@ class DocumentProcessor:
             )
 
         # Extract content
-        extraction_result = extractor.extract(file_path)
+        extraction_result = self._read(extractor, file_path, ext)
 
         # Build standardized output
         processed = ProcessedDocument(
@@ -125,6 +127,27 @@ class DocumentProcessor:
         if extraction_result.get('tables'):
             document['tables'] = extraction_result['tables']
         return document
+
+    @staticmethod
+    def _read(extractor: Any, file_path: str, ext: str) -> Dict[str, Any]:
+        """Read the file, or say in plain words why it cannot be read and what to do."""
+        program = {'.pdf': 'PDF', '.docx': 'Word', '.pptx': 'PowerPoint', '.xlsx': 'Excel'}[ext]
+        try:
+            # Some readers accept anything as plain text, and rubbish would then become KPIs
+            if ext != '.pdf' and not zipfile.is_zipfile(file_path):
+                raise ValueError('not an Office file')
+            result = extractor.extract(file_path)
+        except Exception as e:
+            with open(file_path, 'rb') as file:
+                locked = file.read(4) == b'\xd0\xcf\x11\xe0'  # how Office stores a file with a password
+            if locked or re.search('password|encrypt', str(e), re.I):
+                raise ValueError(f'This {program} file has a password or was made by a very old version. '
+                                 'Save a copy without a password and upload that.') from e
+            raise ValueError(f'This is not a working {program} file. Open it, save a new copy and upload that.') from e
+        if not re.search(r'\w', re.sub(r'<!--.*?-->', '', result['extractedText'])):
+            raise ValueError('No text was found in this file. If it holds scans or pictures, type the KPIs into the '
+                             'strategy template instead.')
+        return result
 
     def extract_batch(
         self,
