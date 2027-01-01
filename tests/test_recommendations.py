@@ -1,6 +1,6 @@
 """
 Test Suite for Recommendation Engine (Milestone 5)
-Tests AI-powered goal recommendations generation.
+Tests suggestions for better goal wording, and the summary for a whole group.
 """
 
 import os
@@ -11,13 +11,17 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
-from analyzers.recommendation_engine import GoalRecommendationEngine, MockRecommendationClient
+from analyzers.recommendation_engine import (
+    BuiltInAdviser, GoalRecommendationEngine, blank_invented_numbers,
+)
+from analyzers import AlignmentAnalyzer
+from scoring import BuiltInChecker
 
 
 # Mock framework (simplified)
 MOCK_FRAMEWORK = {
     "organizationalPurpose": {
-        "vision": "Leading sustainable logistics provider",
+        "vision": "Leading sustainable furniture retailer",
         "mission": "Excellence through innovation",
         "values": ["Innovation", "Sustainability", "Excellence"]
     },
@@ -54,312 +58,109 @@ MOCK_FRAMEWORK = {
     ]
 }
 
-# Mock goal document with low alignment
-MOCK_LOW_ALIGNMENT_DOC = {
-    "documentId": "doc-001",
+WEAK_GOALS = {
     "fileName": "employee_goals.docx",
     "extractedText": """
     FY2025 Goals:
     1. Complete assigned tasks on time
     2. Attend all team meetings
-    3. Submit reports weekly
+    3. Improve employee engagement
     """,
-    "overallAlignmentScore": 35,
-    "overallImpactScore": 30,
-    "goals": [
-        {"goalId": "G1", "goalText": "Complete tasks on time", "alignmentScore": 30, "alignedObjectives": []},
-        {"goalId": "G2", "goalText": "Attend meetings", "alignmentScore": 25, "alignedObjectives": []},
-        {"goalId": "G3", "goalText": "Submit reports", "alignmentScore": 40, "alignedObjectives": ["P3"]}
-    ],
-    "strategicCoverage": {
-        "financial": {"covered": 0, "total": 2, "percentage": 0},
-        "customer": {"covered": 0, "total": 2, "percentage": 0},
-        "process": {"covered": 1, "total": 3, "percentage": 33},
-        "learning": {"covered": 0, "total": 2, "percentage": 0}
-    }
 }
 
 
+def analyse(document):
+    return AlignmentAnalyzer(MOCK_FRAMEWORK, claude_client=BuiltInChecker()).analyze(document)
+
+
+class FakeAdviser(BuiltInAdviser):
+    """Stands in for Claude, and misbehaves in the ways an AI can."""
+
+    def suggest_wording(self, items, goals, role):
+        return [{
+            'goalId': g['goalId'], 'suggestedWording': 'Raise engagement from 61% to 80% and save S$250,000 by 2027',
+            'questions': ['What is the level today?'], 'itemIds': ['L2', 'X9'], 'rationale': 'Names a measure.',
+        } for g in goals] + [{'goalId': 'G99', 'suggestedWording': 'x', 'questions': [], 'itemIds': [], 'rationale': ''}]
+
+
 class TestGoalRecommendationEngine:
-    """Test cases for the GoalRecommendationEngine class."""
+    """Suggestions for one person."""
 
     @pytest.fixture(autouse=True)
     def setup(self):
-        """Set up test fixtures."""
-        self.mock_client = MockRecommendationClient()
-        self.engine = GoalRecommendationEngine(claude_client=self.mock_client)
+        self.engine = GoalRecommendationEngine(claude_client=BuiltInAdviser())
+        self.analysis = analyse(WEAK_GOALS)
 
-    def test_engine_initialization(self):
-        """Test that GoalRecommendationEngine initializes correctly."""
-        engine = GoalRecommendationEngine(claude_client=self.mock_client)
-        assert engine is not None
-        assert engine.client is not None
-
-    def test_generate_recommendations(self):
-        """Test generating recommendations for a document."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        # Validate structure
-        assert 'recommendations' in recommendations
-        assert 'projectedNewAlignmentScore' in recommendations
-        assert 'projectedNewImpactScore' in recommendations
-        assert 'metadata' in recommendations
-
-        print(f"Generated {len(recommendations['recommendations'])} recommendations")
-
-    def test_five_recommendations_generated(self):
-        """Test that exactly 5 recommendations are generated."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        assert len(recommendations['recommendations']) == 5
-
-        print("Five recommendations generated")
+    def test_one_recommendation_per_weak_goal(self):
+        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
+        assert sorted(r['goalId'] for r in result['recommendations']) == ['G1', 'G2', 'G3']
+        assert result['documentId'] == self.analysis['documentId']
 
     def test_recommendation_structure(self):
-        """Test that each recommendation has required fields."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
+        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
+        for rec in result['recommendations']:
+            assert rec['recommendationId'] and rec['originalGoal']
+            assert rec['suggestedWording'].startswith(rec['originalGoal'])
+            assert rec['gaps'] and rec['questions']
+        assert result['metadata']['recommendationCount'] == 3
+        assert 'generationTimestamp' in result['metadata']
 
-        for rec in recommendations['recommendations']:
-            assert 'recommendationId' in rec
-            assert 'revisedGoal' in rec
-            assert 'strategicLinkages' in rec
-            assert 'predictedAlignmentGain' in rec
-            assert 'evidence' in rec
-            assert 'implementationNotes' in rec
+    def test_unknown_numbers_are_left_blank(self):
+        """Without AI, missing figures are blanks to fill in, never guesses."""
+        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
+        for rec in result['recommendations']:
+            assert '[target]' in rec['suggestedWording']
+            assert not any(ch.isdigit() for ch in rec['suggestedWording'])
 
-            # Validate revised goal structure
-            goal = rec['revisedGoal']
-            assert 'objective' in goal
-            assert 'keyResults' in goal
-            assert 'timeline' in goal
-            assert 'metrics' in goal
+    def test_no_score_is_predicted(self):
+        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
+        assert 'projected' not in str(result).lower() and 'predicted' not in str(result).lower()
 
-        print("Recommendation structure validation passed")
+    def test_ai_invented_numbers_and_ids_are_removed(self):
+        engine = GoalRecommendationEngine(claude_client=FakeAdviser())
+        result = engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
+        assert len(result['recommendations']) == 3  # the made-up goal G99 is ignored
+        for rec in result['recommendations']:
+            assert '61' not in rec['suggestedWording'] and '250,000' not in rec['suggestedWording']
+            assert [l['itemId'] for l in rec['links']] == ['L2']  # X9 does not exist
 
-    def test_goals_are_smart(self):
-        """Test that recommended goals follow SMART format."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
+    def test_good_goals_get_no_suggestions(self):
+        good = analyse({'fileName': 'a', 'extractedText': '1. Raise NPS from 62 to 72 by December 2027'})
+        assert self.engine.generate_recommendations(MOCK_FRAMEWORK, good)['recommendations'] == []
 
-        for rec in recommendations['recommendations']:
-            goal = rec['revisedGoal']
-
-            # Should have measurable metrics
-            assert len(goal['metrics']) > 0, "Goals must have metrics"
-
-            # Should have timeline
-            assert goal['timeline'], "Goals must have timeline"
-
-            # Should have key results (specific outcomes)
-            assert len(goal['keyResults']) > 0, "Goals must have key results"
-
-        print("SMART format validation passed")
-
-    def test_strategic_linkages_valid(self):
-        """Test that strategic linkages reference valid objectives."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        for rec in recommendations['recommendations']:
-            linkages = rec['strategicLinkages']
-            assert len(linkages) > 0, "Must link to strategic objectives"
-
-            for obj_id in linkages:
-                # Should be valid format
-                assert len(obj_id) >= 2
-                assert obj_id[0] in ['F', 'C', 'P', 'I', 'L']
-
-        print("Strategic linkages validation passed")
-
-    def test_evidence_provided(self):
-        """Test that each recommendation has evidence."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        for rec in recommendations['recommendations']:
-            evidence = rec['evidence']
-            assert 'source' in evidence
-            assert evidence['source'], "Evidence source should not be empty"
-
-        print("Evidence validation passed")
-
-    def test_projected_score_improvement(self):
-        """Test that projected scores show improvement."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        current_alignment = MOCK_LOW_ALIGNMENT_DOC['overallAlignmentScore']
-        projected_alignment = recommendations['projectedNewAlignmentScore']
-
-        assert projected_alignment > current_alignment, "Projected alignment should improve"
-        assert projected_alignment <= 100, "Score should not exceed 100"
-
-        print(f"Score improvement: {current_alignment} -> {projected_alignment}")
-
-    def test_reasonable_gain_predictions(self):
-        """Test that alignment gain predictions are reasonable."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        for rec in recommendations['recommendations']:
-            gain = rec['predictedAlignmentGain']
-            assert 0 <= gain <= 50, f"Gain should be reasonable: {gain}"
-
-        print("Gain prediction validation passed")
-
-    def test_batch_recommendations(self):
-        """Test batch recommendation generation."""
-        analyses = [
-            MOCK_LOW_ALIGNMENT_DOC,
-            {**MOCK_LOW_ALIGNMENT_DOC, 'documentId': 'doc-002', 'fileName': 'goals2.docx'}
-        ]
-
-        results = self.engine.generate_batch_recommendations(MOCK_FRAMEWORK, analyses)
-
-        assert len(results) == 2
-        for result in results:
-            assert 'recommendations' in result or 'error' in result
-
-        print(f"Batch recommendations: {len(results)} documents")
-
-    def test_prioritize_recommendations(self):
-        """Test recommendation prioritization."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        prioritized = self.engine.prioritize_recommendations(recommendations, MOCK_FRAMEWORK)
-
-        assert len(prioritized) == 5
-
-        # First recommendation should have highest score
-        if len(prioritized) > 1:
-            first_gain = prioritized[0].get('predictedAlignmentGain', 0)
-            # Should be ordered by impact (considering critical KPRs)
-            print(f"Top recommendation gain: {first_gain}")
-
-        print("Prioritization test passed")
-
-    def test_coverage_improvement_calculation(self):
-        """Test coverage improvement calculation."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        current_coverage = MOCK_LOW_ALIGNMENT_DOC['strategicCoverage']
-        improvement = self.engine.get_coverage_improvement(current_coverage, recommendations)
-
-        assert 'financial' in improvement
-        assert 'customer' in improvement
-        assert 'process' in improvement
-        assert 'learning' in improvement
-
-        for perspective, data in improvement.items():
-            assert 'current' in data
-            assert 'projected' in data
-            assert 'improvement' in data
-
-        print(f"Coverage improvement: {improvement}")
-
-    def test_metadata_included(self):
-        """Test that metadata is included in recommendations."""
-        recommendations = self.engine.generate_recommendations(
-            MOCK_FRAMEWORK,
-            MOCK_LOW_ALIGNMENT_DOC
-        )
-
-        assert 'metadata' in recommendations
-        assert 'generationTimestamp' in recommendations['metadata']
-        assert 'recommendationCount' in recommendations['metadata']
-
-        print(f"Metadata: {recommendations['metadata']}")
+    def test_number_check_keeps_numbers_that_were_given(self):
+        text = blank_invented_numbers('Cut cost by 5% and injuries to 8', 'Cut cost by 5%')
+        assert '5%' in text and '[number to agree]' in text and ' 8' not in text
 
 
-class TestMockRecommendationClient:
-    """Test the mock client for testing infrastructure."""
+class TestPortfolioSummary:
+    """The summary for a whole group has to come from the data."""
 
-    def test_mock_client_initialization(self):
-        """Test mock client initializes correctly."""
-        client = MockRecommendationClient()
-        assert client is not None
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        self.engine = GoalRecommendationEngine(claude_client=BuiltInAdviser())
 
-    def test_mock_generates_recommendations(self):
-        """Test mock client generates valid recommendations."""
-        client = MockRecommendationClient()
-        result = client.generate_recommendations(
-            MOCK_FRAMEWORK,
-            "Current goals text",
-            MOCK_LOW_ALIGNMENT_DOC
-        )
+    def test_figures_match_the_analyses(self):
+        strong = analyse({'fileName': 'a', 'extractedText': '1. Raise NPS from 62 to 72 by December 2027'})
+        weak = analyse(WEAK_GOALS)
+        result = self.engine.generate_portfolio_recommendations(MOCK_FRAMEWORK, [strong, weak])
+        assert result['metadata']['employeesAnalyzed'] == 2
+        assert result['metadata']['goalsAnalyzed'] == 4
+        expected = (strong['overallAlignmentScore'] + weak['overallAlignmentScore']) / 2
+        assert result['metadata']['averageAlignmentScore'] == pytest.approx(expected, abs=0.1)
+        assert result['executiveSummary']['narrative'].startswith('We read 4 goals from 2 employees.')
 
-        assert 'recommendations' in result
-        assert len(result['recommendations']) == 5
-        assert 'projectedNewAlignmentScore' in result
+    def test_different_goals_give_a_different_summary(self):
+        """The old version returned the same invented statistics whatever was uploaded."""
+        strong = analyse({'fileName': 'a', 'extractedText': '1. Raise NPS from 62 to 72 by December 2027'})
+        weak = analyse(WEAK_GOALS)
+        summaries = [self.engine.generate_portfolio_recommendations(MOCK_FRAMEWORK, [a])['executiveSummary']
+                     for a in (strong, weak)]
+        assert summaries[0] != summaries[1]
 
-    def test_mock_connection_test(self):
-        """Test mock connection test."""
-        client = MockRecommendationClient()
-        assert client.test_connection() is True
-
-
-def run_manual_tests():
-    """Run tests manually for debugging."""
-    print("=" * 60)
-    print("MILESTONE 5: Recommendation Engine Tests")
-    print("=" * 60)
-
-    mock_client = MockRecommendationClient()
-    engine = GoalRecommendationEngine(claude_client=mock_client)
-
-    print("\n--- Generating Recommendations ---")
-    recommendations = engine.generate_recommendations(
-        MOCK_FRAMEWORK,
-        MOCK_LOW_ALIGNMENT_DOC
-    )
-
-    print(f"\nGenerated {len(recommendations['recommendations'])} recommendations")
-    print(f"Projected Alignment: {recommendations['projectedNewAlignmentScore']}")
-    print(f"Projected Impact: {recommendations['projectedNewImpactScore']}")
-
-    print("\nRecommendations:")
-    for rec in recommendations['recommendations']:
-        goal = rec['revisedGoal']
-        print(f"\n{rec['recommendationId']}: {goal['objective'][:60]}...")
-        print(f"  Links: {rec['strategicLinkages']}")
-        print(f"  Gain: +{rec['predictedAlignmentGain']} points")
-        print(f"  Evidence: {rec['evidence']['source']}")
-
-    # Test prioritization
-    print("\n--- Prioritizing Recommendations ---")
-    prioritized = engine.prioritize_recommendations(recommendations, MOCK_FRAMEWORK)
-    print("Priority order:", [r['recommendationId'] for r in prioritized])
-
-    print("\n" + "=" * 60)
-    print("All manual tests completed!")
-
-
-if __name__ == '__main__':
-    run_manual_tests()
+    def test_gaps_name_only_kpis_nobody_has(self):
+        weak = analyse(WEAK_GOALS)
+        result = self.engine.generate_portfolio_recommendations(MOCK_FRAMEWORK, [weak])
+        uncovered = {i for gap in result['strategicGaps'] for i in gap['affectedObjectives']}
+        linked = {i for g in weak['goals'] for i in g['alignedObjectives']}
+        assert uncovered and not uncovered & linked

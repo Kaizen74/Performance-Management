@@ -11,8 +11,8 @@ from pathlib import Path
 # Add backend to path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
-from analyzers.alignment_analyzer import AlignmentAnalyzer, MockAlignmentClient
-from analyzers.strategy_synthesizer import MockClaudeClient
+from analyzers.alignment_analyzer import AlignmentAnalyzer
+from scoring import BuiltInChecker
 
 
 # Mock goal document
@@ -30,7 +30,7 @@ FY2025 Goals:
 # Mock strategic framework (simplified)
 MOCK_FRAMEWORK = {
     "organizationalPurpose": {
-        "vision": "Leading sustainable logistics provider",
+        "vision": "Leading sustainable furniture retailer",
         "mission": "Excellence through innovation",
         "values": ["Innovation", "Sustainability", "Excellence"]
     },
@@ -49,7 +49,7 @@ MOCK_FRAMEWORK = {
         },
         "internalProcess": {
             "objectives": [
-                {"id": "P1", "objective": "AI route optimization", "keyMeasures": ["Efficiency"], "strategicThemes": ["Digital"]},
+                {"id": "P1", "objective": "AI demand forecasting", "keyMeasures": ["Efficiency"], "strategicThemes": ["Digital"]},
                 {"id": "P2", "objective": "Carbon neutrality 2028", "keyMeasures": ["Emissions"], "strategicThemes": ["Sustainability"]},
                 {"id": "P3", "objective": "Operational efficiency", "keyMeasures": ["Cost per unit"], "strategicThemes": ["Efficiency"]}
             ]
@@ -82,7 +82,7 @@ class TestAlignmentAnalyzer:
     @pytest.fixture(autouse=True)
     def setup(self):
         """Set up test fixtures."""
-        self.mock_client = MockAlignmentClient()
+        self.mock_client = BuiltInChecker()
         self.analyzer = AlignmentAnalyzer(
             strategic_framework=MOCK_FRAMEWORK,
             claude_client=self.mock_client
@@ -109,7 +109,7 @@ class TestAlignmentAnalyzer:
         assert 'documentId' in result
         assert 'fileName' in result
         assert 'overallAlignmentScore' in result
-        assert 'overallImpactScore' in result
+        assert 'overallQualityScore' in result
         assert 'goals' in result
         assert 'strategicCoverage' in result
         assert 'recommendations' in result
@@ -128,12 +128,12 @@ class TestAlignmentAnalyzer:
 
         # Check overall scores
         assert 0 <= result['overallAlignmentScore'] <= 100
-        assert 0 <= result['overallImpactScore'] <= 100
+        assert 0 <= result['overallQualityScore'] <= 100
 
         # Check individual goal scores
         for goal in result['goals']:
             assert 0 <= goal['alignmentScore'] <= 100
-            assert 0 <= goal['impactScore'] <= 100
+            assert 0 <= goal['qualityScore'] <= 100
 
         print("Score range validation passed")
 
@@ -152,10 +152,11 @@ class TestAlignmentAnalyzer:
             assert 'goalId' in goal
             assert 'goalText' in goal
             assert 'alignmentScore' in goal
-            assert 'impactScore' in goal
+            assert 'qualityScore' in goal
             assert 'alignedObjectives' in goal
             assert 'alignmentRationale' in goal
-            assert 'impactRationale' in goal
+            assert 'links' in goal
+            assert 'criteria' in goal
             assert 'gaps' in goal
 
         print(f"Goal structure validation passed: {len(result['goals'])} goals")
@@ -197,25 +198,6 @@ class TestAlignmentAnalyzer:
 
         print(f"Strategic coverage: {coverage}")
 
-    def test_tier_calculation(self):
-        """Test tier calculation based on scores."""
-        # High tier
-        tier = self.analyzer.calculate_tier(85, 80)
-        assert tier['tier'] == 'high'
-        assert tier['color'] == 'teal'
-
-        # Moderate tier
-        tier = self.analyzer.calculate_tier(60, 55)
-        assert tier['tier'] == 'moderate'
-        assert tier['color'] == 'amber'
-
-        # Low tier
-        tier = self.analyzer.calculate_tier(30, 25)
-        assert tier['tier'] == 'low'
-        assert tier['color'] == 'rose'
-
-        print("Tier calculation passed")
-
     def test_batch_analysis(self):
         """Test batch analysis of multiple documents."""
         documents = [
@@ -234,10 +216,12 @@ class TestAlignmentAnalyzer:
         print(f"Batch analysis passed: {len(results)} documents")
 
     def test_max_documents_limit(self):
-        """Test that document limit is enforced."""
+        """Test that document limit is enforced (portfolio-scale cap of 500)."""
+        from analyzers.alignment_analyzer import AlignmentAnalyzer
+
         documents = [
             {'fileName': f'goals{i}.docx', 'extractedText': 'Goal text'}
-            for i in range(16)
+            for i in range(AlignmentAnalyzer.MAX_GOAL_DOCUMENTS + 1)
         ]
 
         with pytest.raises(ValueError) as exc_info:
@@ -303,10 +287,10 @@ class TestAlignmentAnalyzer:
         assert 'totalDocuments' in summary
         assert 'validDocuments' in summary
         assert 'averageAlignmentScore' in summary
-        assert 'averageImpactScore' in summary
-        assert 'tierDistribution' in summary
-        assert 'topPerformers' in summary
-        assert 'needsAttention' in summary
+        assert 'averageQualityScore' in summary
+        assert summary['validDocuments'] == 2
+        # Goals are scored, people are not: nobody is listed as a "top performer"
+        assert 'topPerformers' not in summary and 'needsAttention' not in summary
 
         print(f"Portfolio summary: avg alignment {summary['averageAlignmentScore']}")
 
@@ -324,74 +308,3 @@ class TestAlignmentAnalyzer:
         assert 'goalCount' in result['metadata']
 
         print(f"Metadata: {result['metadata']}")
-
-
-class TestMockAlignmentClient:
-    """Test the mock client for testing infrastructure."""
-
-    def test_mock_client_initialization(self):
-        """Test mock client initializes correctly."""
-        client = MockAlignmentClient()
-        assert client is not None
-
-    def test_mock_analyze_alignment(self):
-        """Test mock alignment analysis returns valid structure."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(MOCK_FRAMEWORK, MOCK_GOAL_DOCUMENT)
-
-        assert 'overallAlignmentScore' in result
-        assert 'overallImpactScore' in result
-        assert 'goals' in result
-        assert 'recommendations' in result
-
-    def test_mock_goal_parsing(self):
-        """Test mock client parses goals from text."""
-        client = MockAlignmentClient()
-        result = client.analyze_goal_alignment(MOCK_FRAMEWORK, MOCK_GOAL_DOCUMENT)
-
-        assert len(result['goals']) >= 1
-        for goal in result['goals']:
-            assert 'goalId' in goal
-            assert 'goalText' in goal
-
-        print(f"Mock parsed {len(result['goals'])} goals")
-
-
-def run_manual_tests():
-    """Run tests manually for debugging."""
-    print("=" * 60)
-    print("MILESTONE 3: Alignment Analyzer Tests")
-    print("=" * 60)
-
-    mock_client = MockAlignmentClient()
-    analyzer = AlignmentAnalyzer(MOCK_FRAMEWORK, claude_client=mock_client)
-
-    document = {
-        'fileName': 'jane_goals.docx',
-        'extractedText': MOCK_GOAL_DOCUMENT
-    }
-
-    print("\n--- Analyzing Goal Document ---")
-    result = analyzer.analyze(document)
-
-    print(f"\nOverall Alignment Score: {result['overallAlignmentScore']}")
-    print(f"Overall Impact Score: {result['overallImpactScore']}")
-    print(f"Goals Analyzed: {len(result['goals'])}")
-
-    tier = analyzer.calculate_tier(result['overallAlignmentScore'], result['overallImpactScore'])
-    print(f"Tier: {tier['tier']} ({tier['label']})")
-
-    print("\nStrategic Coverage:")
-    for perspective, coverage in result['strategicCoverage'].items():
-        print(f"  {perspective}: {coverage['covered']}/{coverage['total']} ({coverage['percentage']}%)")
-
-    print("\nRecommendations:")
-    for rec in result['recommendations'][:3]:
-        print(f"  - {rec[:80]}...")
-
-    print("\n" + "=" * 60)
-    print("All manual tests completed!")
-
-
-if __name__ == '__main__':
-    run_manual_tests()

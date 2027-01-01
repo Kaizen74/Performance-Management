@@ -38,7 +38,7 @@ def create_mock_pdf(output_path: str = None) -> str:
         y -= 0.3 * inch
 
         c.setFont("Helvetica", 12)
-        vision_text = "To be the leading sustainable logistics provider in Asia-Pacific by 2030, "
+        vision_text = "To be the leading sustainable furniture retailer in the region by 2030, "
         vision_text += "connecting businesses to opportunities while setting new standards for "
         vision_text += "environmental responsibility and operational excellence."
         c.drawString(inch, y, vision_text[:80])
@@ -64,8 +64,8 @@ def create_mock_pdf(output_path: str = None) -> str:
         y -= 0.3 * inch
 
         priorities = [
-            "1. Digital Transformation - Implement AI-driven route optimization and real-time tracking",
-            "2. Sustainability Leadership - Achieve carbon neutrality by 2028 through fleet electrification",
+            "1. Digital Transformation - Implement AI-driven demand forecasting and real-time stock data",
+            "2. Sustainability Leadership - Achieve carbon neutrality by 2028 through renewable energy",
             "3. Customer Excellence - Achieve NPS > 70 across all customer segments",
             "4. Operational Efficiency - 15% reduction in unit costs through process automation",
             "5. Talent Development - Build future-ready workforce with digital skills"
@@ -145,7 +145,7 @@ BT
 (STRATEGIC PLAN 2025-2030) Tj
 0 -40 Td
 /F1 12 Tf
-(Vision: Leading sustainable logistics provider) Tj
+(Vision: Leading sustainable furniture retailer) Tj
 0 -20 Td
 (Mission: Excellence through innovation) Tj
 ET
@@ -276,7 +276,7 @@ def create_mock_docx(output_path: str = None) -> str:
         table.style = 'Table Grid'
         cells = table.rows[0].cells
         cells[0].text = 'Objective'
-        cells[1].text = 'Identify and implement cost savings in logistics operations'
+        cells[1].text = 'Identify and implement cost savings in store operations'
         cells = table.rows[1].cells
         cells[0].text = 'Measure'
         cells[1].text = 'Total cost savings achieved (USD)'
@@ -355,7 +355,7 @@ def create_mock_xlsx(output_path: str = None) -> str:
                 'Order Accuracy',
                 'Customer Retention',
                 'Cost per Unit',
-                'Fleet Utilization',
+                'Space Utilization',
                 'Safety Incidents'
             ],
             'Target': [
@@ -386,8 +386,8 @@ def create_mock_xlsx(output_path: str = None) -> str:
         # Sheet 2: Strategic Initiatives
         initiatives_data = {
             'Initiative': [
-                'AI Route Optimization',
-                'Fleet Electrification',
+                'AI Demand Forecasting',
+                'Renewable Energy',
                 'Customer Portal 2.0',
                 'Warehouse Automation',
                 'Digital Skills Program'
@@ -455,7 +455,7 @@ def create_mock_pptx(output_path: str = None) -> str:
         body = slide.placeholders[1]
         title.text = "Our Vision"
         tf = body.text_frame
-        tf.text = "To be the leading sustainable logistics provider in Asia-Pacific by 2030"
+        tf.text = "To be the leading sustainable furniture retailer in the region by 2030"
 
         # Slide 3: Strategic Priorities
         slide = prs.slides.add_slide(slide_layout)

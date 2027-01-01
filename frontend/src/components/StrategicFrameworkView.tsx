@@ -1,51 +1,31 @@
 import { useAnalysis } from '../contexts/AnalysisContext';
 
-// Mock framework for demonstration
-const MOCK_FRAMEWORK = {
-  organizationalPurpose: {
-    vision: "To be the leading sustainable logistics provider in Asia-Pacific by 2030",
-    mission: "We deliver excellence through innovation, connecting businesses to opportunities while minimizing environmental impact",
-    values: ["Innovation", "Integrity", "Sustainability", "Excellence", "Collaboration"]
-  },
-  strategicPerspectives: {
-    financial: {
-      objectives: [
-        { id: "F1", objective: "Achieve 12% revenue CAGR", keyMeasures: ["Revenue growth"], strategicThemes: ["Growth"] },
-        { id: "F2", objective: "Maintain EBITDA margin >18%", keyMeasures: ["EBITDA margin"], strategicThemes: ["Efficiency"] }
-      ]
-    },
-    customer: {
-      objectives: [
-        { id: "C1", objective: "Achieve NPS score >70", keyMeasures: ["NPS"], strategicThemes: ["Customer Excellence"] },
-        { id: "C2", objective: "95% on-time delivery", keyMeasures: ["Delivery rate"], strategicThemes: ["Quality"] }
-      ]
-    },
-    internalProcess: {
-      objectives: [
-        { id: "P1", objective: "AI-driven route optimization", keyMeasures: ["Route efficiency"], strategicThemes: ["Digital"] },
-        { id: "P2", objective: "Carbon neutrality by 2028", keyMeasures: ["Emissions"], strategicThemes: ["Sustainability"] },
-        { id: "P3", objective: "15% cost reduction", keyMeasures: ["Cost per unit"], strategicThemes: ["Efficiency"] }
-      ]
-    },
-    learningGrowth: {
-      objectives: [
-        { id: "L1", objective: "Build digital capabilities", keyMeasures: ["Digital skills"], strategicThemes: ["Digital"] },
-        { id: "L2", objective: "Employee engagement >80%", keyMeasures: ["Engagement"], strategicThemes: ["Culture"] }
-      ]
-    }
-  },
-  strategicThemes: [
-    { themeId: "T1", name: "Digital Transformation", linkedObjectives: ["P1", "L1"] },
-    { themeId: "T2", name: "Sustainability", linkedObjectives: ["P2", "F1"] },
-    { themeId: "T3", name: "Operational Excellence", linkedObjectives: ["F2", "P3", "C2"] }
-  ]
-};
-
 export function StrategicFrameworkView() {
   const { strategicFramework, setCurrentStep } = useAnalysis();
 
-  // Use mock if no real framework
-  const framework = strategicFramework || MOCK_FRAMEWORK;
+  // If no framework available, show loading/error state
+  if (!strategicFramework) {
+    return (
+      <div className="max-w-2xl mx-auto text-center py-12">
+        <div className="bg-amber-50 rounded-lg border border-amber-200 p-8">
+          <h2 className="text-xl font-semibold text-amber-800 mb-2">
+            No Strategic Framework Available
+          </h2>
+          <p className="text-amber-700 mb-4">
+            The strategic framework has not been generated yet. Please upload strategy documents and run the analysis.
+          </p>
+          <button
+            onClick={() => setCurrentStep('uploadStrategy')}
+            className="px-4 py-2 bg-amber-600 text-white rounded-lg hover:bg-amber-700 transition-colors"
+          >
+            Upload Strategy Documents
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const framework = strategicFramework;
 
   const perspectives = [
     { key: 'financial', label: 'Financial', icon: '💰', color: 'blue' },
@@ -54,12 +34,34 @@ export function StrategicFrameworkView() {
     { key: 'learningGrowth', label: 'Learning & Growth', icon: '📈', color: 'orange' },
   ];
 
+  // Determine if this is a team/department strategy
+  const isTeamStrategy = framework.strategyScope === 'team' || framework.strategyScope === 'department';
+  const scopeLabel = framework.strategyScope === 'team' ? 'Team' :
+                     framework.strategyScope === 'department' ? 'Department' : 'Organization';
+
   return (
     <div className="space-y-6" data-testid="strategic-framework">
+      {/* Scope Banner for Team/Department Strategies */}
+      {isTeamStrategy && framework.scopeEntity && (
+        <div className="bg-indigo-50 rounded-lg border border-indigo-200 p-4">
+          <div className="flex items-center gap-2">
+            <span className="text-indigo-600 text-lg">🏢</span>
+            <div>
+              <p className="text-sm font-medium text-indigo-800">
+                {scopeLabel} Strategy: {framework.scopeEntity}
+              </p>
+              <p className="text-xs text-indigo-600">
+                This strategic framework is specific to the {framework.scopeEntity} {scopeLabel.toLowerCase()}, not the entire organization.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Organization Purpose */}
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
         <h2 className="text-xl font-semibold text-slate-900 mb-4">
-          Organizational Purpose
+          {isTeamStrategy ? `${framework.scopeEntity} Purpose` : 'Organizational Purpose'}
         </h2>
 
         <div className="space-y-4">
@@ -76,14 +78,20 @@ export function StrategicFrameworkView() {
           <div>
             <h3 className="text-sm font-medium text-slate-700 mb-2">Core Values</h3>
             <div className="flex flex-wrap gap-2">
-              {framework.organizationalPurpose.values.map((value) => (
-                <span
-                  key={value}
-                  className="px-3 py-1 bg-slate-100 text-slate-700 rounded-full text-sm"
-                >
-                  {value}
+              {framework.organizationalPurpose.values && framework.organizationalPurpose.values.length > 0 ? (
+                framework.organizationalPurpose.values.map((value) => (
+                  <span
+                    key={value}
+                    className="px-3 py-1 bg-slate-100 text-slate-700 rounded-full text-sm"
+                  >
+                    {value}
+                  </span>
+                ))
+              ) : (
+                <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-sm">
+                  Values not explicitly stated in uploaded documents
                 </span>
-              ))}
+              )}
             </div>
           </div>
         </div>
@@ -104,11 +112,14 @@ export function StrategicFrameworkView() {
                 <span className="text-2xl">{p.icon}</span>
                 <h3 className="text-lg font-semibold text-slate-900">{p.label}</h3>
                 <span className="ml-auto text-sm text-slate-500">
-                  {objectives.length} objectives
+                  {objectives.length} {objectives.length === 1 ? 'objective' : 'objectives'}
                 </span>
               </div>
 
               <div className="space-y-3">
+                {objectives.length === 0 && (
+                  <p className="text-sm text-slate-500">None stated in the uploaded documents.</p>
+                )}
                 {objectives.map((obj) => (
                   <div
                     key={obj.id}
@@ -137,6 +148,7 @@ export function StrategicFrameworkView() {
       </div>
 
       {/* Strategic Themes */}
+      {framework.strategicThemes.length > 0 && (
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
         <h3 className="text-lg font-semibold text-slate-900 mb-4">
           Strategic Themes
@@ -162,6 +174,7 @@ export function StrategicFrameworkView() {
           ))}
         </div>
       </div>
+      )}
 
       {/* Navigation */}
       <div className="flex items-center justify-between">
@@ -171,12 +184,20 @@ export function StrategicFrameworkView() {
         >
           ← Back to Upload
         </button>
-        <button
-          onClick={() => setCurrentStep('dashboard')}
-          className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-        >
-          View Alignment Dashboard →
-        </button>
+        <div className="flex items-center space-x-3">
+          <button
+            onClick={() => setCurrentStep('portfolioRecommendations')}
+            className="px-4 py-2 border border-indigo-600 text-indigo-600 rounded-lg hover:bg-indigo-50 transition-colors"
+          >
+            View Portfolio Recommendations
+          </button>
+          <button
+            onClick={() => setCurrentStep('dashboard')}
+            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            View Alignment Dashboard →
+          </button>
+        </div>
       </div>
     </div>
   );

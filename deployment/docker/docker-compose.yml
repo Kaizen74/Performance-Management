@@ -1,0 +1,48 @@
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.backend
+    container_name: sgaa-backend
+    ports:
+      # Reachable from this machine only: the API has no login yet
+      - "127.0.0.1:8000:8000"
+    # Optional settings, explained in .env.example. Needs Docker Compose 2.24 or later.
+    env_file:
+      - path: ../../.env
+        required: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - sgaa-network
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: deployment/docker/Dockerfile.frontend
+    container_name: sgaa-frontend
+    ports:
+      # Reachable from this machine only, because there is no login yet.
+      # "80:80" would open it, and the last uploaded goals, to the whole network.
+      - "127.0.0.1:80:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - sgaa-network
+
+networks:
+  sgaa-network:
+    driver: bridge

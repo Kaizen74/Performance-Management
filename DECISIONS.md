@@ -1,0 +1,178 @@
+# Decisions
+
+Every non-obvious choice, with the reason, newest first. The point is that a
+future session (or a future you) can tell what was deliberate from what was
+accidental.
+
+---
+
+## 2027-01-01 (before Phase 2)
+
+**People choose the Claude model, and Opus comes first.**
+The Setup screen offers the latest Opus and the latest Sonnet with their prices. One
+choice is used for the whole run, so everyone's goals are read by the same model. The
+list is fixed rather than "always the newest", because a new model can score
+differently and the HR check would have to be repeated.
+
+**Nothing in the app is specific to one company.**
+Company values, business names, a department name and pay-grade bands had been built
+into the code. They are gone. Department names are now read from the document itself,
+and grade names come from the private `SGAA_GRADES` setting. Test data and examples
+describe a made-up furniture retailer.
+
+**Two templates, not one.**
+A strategy changes yearly and goals change often, and usually different people fill
+them in. Each has a worked example with comments, and a test checks that the app's
+scores agree with those comments. Older layouts still work.
+
+**Strategy files are read together.**
+Each upload used to delete the one before, so only the last of five files counted.
+
+---
+
+## 2027-01-01 (Phase 1)
+
+**The reader reports evidence, and fixed rules give the score.**
+Claude and the built-in checker both return links, quotes and yes/no answers in the
+same shape. `backend/scoring/rubric.py` does all the arithmetic. This replaces two
+separate scorers that disagreed, and it means a score can always be explained.
+Rejected: asking Claude for a score directly. It cannot be checked, and it drifts
+when the model changes.
+
+**No quote, no credit.**
+`evidence.py` drops any link whose words are not really in the goal and in that KPI.
+An AI reader can make a convincing case for a link that is not there.
+
+**A direct link needs a stated result.**
+"Hold 10 safety talks" is near a safety KPI but does not move it by itself, so it is
+partial, however confident the reader is.
+
+**Seniority, name and job title never affect a score, and every goal is read by the
+same model.** Reverses the earlier choice of a stronger model for senior staff, which
+held people to different standards. "Achievable" and "relevant" are left to the
+manager, because the wording alone cannot show them.
+
+**Unreadable goals are left out, not scored zero.**
+Zero would say "bad goal" when the truth is "not assessed".
+
+**The app adds nothing to the strategy.**
+It used to fill empty perspectives with made-up objectives, and goals then scored
+points against them.
+
+**Predicted scores and invented figures are gone.**
+Suggested wording leaves a blank wherever a number is unknown. Group summaries use
+counted figures only.
+
+**Control tests are a gate.**
+The old scorer gave wrong answers to the same kinds of case. To check that they work, the new scorer was broken on
+purpose in eight ways, and each break was caught. Never loosen one to make a build pass.
+
+**The HR check uses weighted kappa, with a pass mark of 0.61.**
+Plain percentage agreement looks high even for guesses. 0.61 is the usual line for
+"substantial" agreement (Landis and Koch, 1977). The app must also come within 0.10 of
+how well the two raters agree with each other. Fewer than 50 shared goals is never a pass.
+
+**Several numbered goals in one cell are split.**
+"1. ... 2. ... 3. ..." in one cell was scored as one goal, which hid weak ones. Rows
+that have a KPI name keep their numbered list as one goal, so the SAP SuccessFactors
+layout behaves as before.
+
+**The radar chart became bars.**
+It compared coverage with an "80%" benchmark that had no source, and averaged coverage
+per person, so a well-covered strategy looked neglected. It now counts KPIs that appear
+in at least one goal.
+
+**Tests removed with the features they covered.**
+- "Translation quality" scoring (11 tests). It produced fixed text and was part of the
+  old scorer. The idea returns in Phase 2, done properly.
+- Predicted gains, "SMART" rewrites, cited evidence, prioritising and coverage
+  forecasts for recommendations. All rested on invented numbers.
+- "Top performers" and "needs attention" lists. Never shown, and they ranked people.
+- "Every perspective has objectives". It required the filler described above.
+
+**pandoc comes from PyPI.**
+`pypandoc_binary` carries its own copy, so Word files work the same in Docker and on
+a laptop, with nothing extra to install.
+
+**Containers listen on this computer only.**
+The app has no login and shows the last upload to anyone who opens it.
+
+---
+
+## 2026-08-10
+
+**Seniority is bucketed in one place, and "not stated" is its own group.**
+The dashboard was treating missing seniority as "individual contributor" while
+the Excel export dropped those people entirely — the same upload reported
+different headcounts in different views. `frontend/src/lib/seniority.ts` is now
+the single contract, and unknown seniority is reported honestly rather than
+guessed. Rejected the alternative of defaulting unknowns to IC: it silently
+overstates one group and hides missing HR data.
+
+**The frontend trusts the backend's seniority values instead of re-deriving.**
+The backend already emits exactly three canonical values. The frontend was
+re-classifying them with 25+ fuzzy substring patterns (`gm`, `lead`, `head`),
+which is fragile and duplicates logic. Fuzzy matching is kept only as a fallback
+for free-text values from other sources.
+
+**Python packaging patterns in `.gitignore` are anchored to the repo root.**
+Unanchored `lib/` matches at any depth and was silently excluding
+`frontend/src/lib/` — real source code would never have been committed.
+
+**Docker health checks use stdlib `urllib`, not `requests`.**
+`requests` was never in `requirements.txt`, so the health check could never
+pass; because compose gates the frontend on `service_healthy`, the whole stack
+failed to come up. Using the standard library removes the dependency entirely.
+
+**`uuid` removed from `requirements.txt`.**
+It is a Python standard-library module. The PyPI package of the same name is a
+Python 2 backport that can shadow it and break installs.
+
+**One font family, and tokens that describe reality.**
+A "Clash Display" family was configured but never loaded or referenced, so every
+`font-display` class silently fell back to the system stack. Removed rather than
+loaded: a second webfont costs load time and the app is data-dense, where a
+display face adds little. Brand colour tokens were rewritten to match the blue
+the app actually uses.
+
+**Status docs consolidated into `PROJECT_STATE.md`.**
+`RESUME.md` claimed work was at "Milestone 2" long after everything shipped, and
+`SESSION_NOTES.md` described a Node/Express backend that was never built. Three
+overlapping, contradictory files is worse than one accurate one.
+
+**Coherence and quadrant analysis is computed server-side for both paths.**
+The Claude-powered path never returned `coherenceIndex` or per-goal quadrant
+classification, so the app's headline features silently vanished whenever a real
+API key was used. `AlignmentAnalyzer` now derives them when the client does not
+supply them, keeping both paths schema-identical.
+
+**Recommendation evidence cites frameworks, not invented statistics.**
+The offline engine attributed specific made-up percentages to Harvard Business
+Review and MIT Sloan. Replaced with principle-level grounding in real published
+work (Locke & Latham, Doerr, Kaplan & Norton). A fabricated citation in an HR
+deliverable is a credibility risk with no upside.
+
+**Recommendations are treated as drafts the employee adapts.**
+Goal-commitment research finds that goals written *for* someone undermine
+ownership unless they adapt them. Every recommendation now says so explicitly.
+
+---
+
+## Earlier
+
+**Goal document cap raised from 15 to 500.**
+The tool is used for portfolio-level reviews across a whole department, not a
+handful of files. Analysis runs 5 documents at a time to respect API rate limits.
+
+**Mock/offline analyzer kept as a first-class path, not test scaffolding.**
+It lets someone trial the entire workflow at zero cost and with no API key,
+which is how most evaluations start.
+
+**Model tier is chosen by employee seniority.** *(Reversed 2027-01-01.)*
+Senior employees' goals get the stronger model; everyone else gets the faster,
+cheaper one. Keeps portfolio-scale runs affordable without flattening quality
+where it matters most.
+
+**API keys are never persisted server-side.** *(The browser did save them until 2027-01-01.)*
+Entered in the UI, held in browser memory, sent per request, discarded. Avoids
+becoming a credential store.

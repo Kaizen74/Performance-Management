@@ -7,6 +7,9 @@ import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
+# Tabs of the download template that explain it. They are never part of a strategy.
+TEMPLATE_HELP_SHEETS = ('how to fill this in', 'worked example')
+
 
 @dataclass
 class Section:
@@ -54,17 +57,22 @@ class XLSXExtractor:
 
             sections = []
             all_text = []
+            tables = []
             total_rows = 0
 
             for sheet_name in sheet_names:
                 try:
-                    df = self.pd.read_excel(xlsx, sheet_name=sheet_name)
+                    if sheet_name.strip().lower() in TEMPLATE_HELP_SHEETS:
+                        continue
+                    df = self.pd.read_excel(xlsx, sheet_name=sheet_name).dropna(how='all')
 
                     # Skip empty sheets
                     if df.empty:
                         continue
 
                     total_rows += len(df)
+
+                    tables.append(self._as_table(df, sheet_name))
 
                     # Convert sheet to text representation
                     sheet_text = self._dataframe_to_text(df, sheet_name)
@@ -94,6 +102,7 @@ class XLSXExtractor:
             return {
                 'extractedText': full_text,
                 'structuredSections': [asdict(s) for s in sections],
+                'tables': tables,
                 'metadata': {
                     'pageCount': len(sheet_names),
                     'wordCount': len(full_text.split()),
@@ -107,6 +116,15 @@ class XLSXExtractor:
             if "password" in str(e).lower() or "encrypted" in str(e).lower():
                 raise ValueError(f"XLSX is password-protected: {file_path}")
             raise ValueError(f"Failed to extract XLSX: {str(e)}")
+
+    def _as_table(self, df, sheet_name: str) -> Dict[str, Any]:
+        """A sheet as plain headers and rows of text."""
+        return {
+            'sheet': sheet_name,
+            'columns': [str(c).strip() for c in df.columns],
+            'rows': [['' if self.pd.isna(v) else str(v).strip() for v in row]
+                     for row in df.itertuples(index=False, name=None)],
+        }
 
     def _dataframe_to_text(self, df, sheet_name: str) -> str:
         """
