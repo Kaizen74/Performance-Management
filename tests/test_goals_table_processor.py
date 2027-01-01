@@ -36,19 +36,23 @@ class TestInferSeniority:
         assert processor._infer_seniority(None, None, grade_group='MGR') == 'team leader'
 
     def test_grade_group_individual_contributor(self, processor):
-        assert processor._infer_seniority(None, None, grade_group='AS') == 'individual contributor'
         assert processor._infer_seniority(None, None, grade_group='Associate') == 'individual contributor'
 
-    def test_payscale_mapping(self, processor):
-        assert processor._infer_seniority(None, None, payscale='G7') == 'senior management'
-        assert processor._infer_seniority(None, None, payscale='G6') == 'senior management'
-        assert processor._infer_seniority(None, None, payscale='G3') == 'team leader'
-        assert processor._infer_seniority(None, None, payscale='A2') == 'individual contributor'
+    def test_own_grades_come_from_a_setting(self, processor, monkeypatch):
+        """Grade structures are private, so none are built in."""
+        assert processor._infer_seniority(None, 'Advisor', payscale='G7') == 'individual contributor'
+        monkeypatch.setenv('SGAA_GRADES', 'G1-G5 = individual contributor; G6-G9 = team leader; VP, G10 = senior management')
+        for grade, level in (('G5', 'individual contributor'), ('g7', 'team leader'), ('G10', 'senior management')):
+            assert processor._infer_seniority(None, 'Advisor', payscale=grade) == level
+        assert processor._infer_seniority(None, 'Advisor', grade_group='VP (VP)') == 'senior management'
 
-    def test_grade_group_takes_priority_over_payscale(self, processor):
-        # AVP grade group wins over a G7 payscale
-        result = processor._infer_seniority(None, None, grade_group='AVP', payscale='G7')
-        assert result == 'team leader'
+    def test_grade_group_takes_priority_over_payscale(self, processor, monkeypatch):
+        monkeypatch.setenv('SGAA_GRADES', 'G9 = senior management')
+        assert processor._infer_seniority(None, None, grade_group='AVP', payscale='G9') == 'team leader'
+
+    def test_level_stated_in_plain_words_wins(self, processor):
+        assert processor._infer_seniority('Individual contributor', 'Product Manager') == 'individual contributor'
+        assert processor._infer_seniority('Senior management', 'Adviser') == 'senior management'
 
     def test_job_title_fallback(self, processor):
         result = processor._infer_seniority(None, 'Chief Executive Officer')

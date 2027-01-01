@@ -30,7 +30,7 @@ FY2025 Goals:
 # Mock strategic framework (simplified)
 MOCK_FRAMEWORK = {
     "organizationalPurpose": {
-        "vision": "Leading sustainable logistics provider",
+        "vision": "Leading sustainable furniture retailer",
         "mission": "Excellence through innovation",
         "values": ["Innovation", "Sustainability", "Excellence"]
     },
@@ -49,7 +49,7 @@ MOCK_FRAMEWORK = {
         },
         "internalProcess": {
             "objectives": [
-                {"id": "P1", "objective": "AI route optimization", "keyMeasures": ["Efficiency"], "strategicThemes": ["Digital"]},
+                {"id": "P1", "objective": "AI demand forecasting", "keyMeasures": ["Efficiency"], "strategicThemes": ["Digital"]},
                 {"id": "P2", "objective": "Carbon neutrality 2028", "keyMeasures": ["Emissions"], "strategicThemes": ["Sustainability"]},
                 {"id": "P3", "objective": "Operational efficiency", "keyMeasures": ["Cost per unit"], "strategicThemes": ["Efficiency"]}
             ]

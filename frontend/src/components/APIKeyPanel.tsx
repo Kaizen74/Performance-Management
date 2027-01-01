@@ -1,5 +1,5 @@
-import { useState, FormEvent } from 'react';
-import { useAnalysis } from '../contexts/AnalysisContext';
+import { useState, useEffect, FormEvent } from 'react';
+import { useAnalysis, ClaudeModel } from '../contexts/AnalysisContext';
 
 type Reader = 'claude' | 'builtin';
 
@@ -25,14 +25,26 @@ const READERS: Array<{ id: Reader; title: string; points: string[] }> = [
 ];
 
 export function APIKeyPanel() {
-  const { apiKey, setApiKey, setCurrentStep } = useAnalysis();
-  const [reader, setReader] = useState<Reader>('claude');
+  const { apiKey, model, setReader, setCurrentStep } = useAnalysis();
+  const [choice, setChoice] = useState<Reader>('claude');
   const [inputKey, setInputKey] = useState(apiKey);
+  const [models, setModels] = useState<ClaudeModel[]>(model ? [model] : []);
+  const [modelId, setModelId] = useState(model?.id ?? '');
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  const key = reader === 'claude' ? inputKey.trim() : '';
-  const ready = !checking && (reader === 'builtin' || key !== '');
+  useEffect(() => {
+    fetch('/api/models')
+      .then((response) => response.json())
+      .then((data: { models: ClaudeModel[] }) => {
+        setModels(data.models);
+        setModelId((current) => current || data.models[0].id);
+      })
+      .catch(() => setProblem('The app server did not respond. Check that the backend is running.'));
+  }, []);
+
+  const key = choice === 'claude' ? inputKey.trim() : '';
+  const ready = !checking && (choice === 'builtin' || (key !== '' && modelId !== ''));
 
   const handleContinue = async (event: FormEvent) => {
     event.preventDefault();
@@ -43,11 +55,11 @@ export function APIKeyPanel() {
       const response = await fetch('/api/test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: key }),
+        body: JSON.stringify({ apiKey: key, model: key ? modelId : undefined }),
       });
       const result = response.ok ? await response.json() : null;
       if (result?.connected) {
-        setApiKey(key);
+        setReader(key, key ? models.find((m) => m.id === modelId) ?? null : null);
         setCurrentStep('uploadStrategy');
         return;
       }
@@ -71,7 +83,7 @@ export function APIKeyPanel() {
           <label
             key={id}
             className={`block rounded-lg border p-5 cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-brand-primary ${
-              reader === id ? 'border-brand-primary bg-brand-subtle' : 'border-slate-200 hover:border-slate-400'
+              choice === id ? 'border-brand-primary bg-brand-subtle' : 'border-slate-200 hover:border-slate-400'
             }`}
           >
             <span className="flex items-center gap-3 font-semibold text-slate-900">
@@ -79,9 +91,9 @@ export function APIKeyPanel() {
                 type="radio"
                 name="reader"
                 value={id}
-                checked={reader === id}
+                checked={choice === id}
                 onChange={() => {
-                  setReader(id);
+                  setChoice(id);
                   setProblem(null);
                 }}
                 className="w-4 h-4 accent-brand-primary"
@@ -95,8 +107,38 @@ export function APIKeyPanel() {
         ))}
       </fieldset>
 
-      {reader === 'claude' && (
-        <div className="mt-6">
+      {choice === 'claude' && (
+        <div className="mt-6 space-y-6">
+          <fieldset>
+            <legend className="text-sm font-medium text-slate-700 mb-2">Claude model</legend>
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg">
+              {models.map((m) => (
+                <label key={m.id} className="flex items-start gap-3 px-4 py-3 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="model"
+                    value={m.id}
+                    checked={modelId === m.id}
+                    onChange={() => {
+                      setModelId(m.id);
+                      setProblem(null);
+                    }}
+                    className="w-4 h-4 mt-1 shrink-0 accent-brand-primary"
+                  />
+                  <span className="text-sm">
+                    <span className="block font-semibold text-slate-900">{m.name}</span>
+                    <span className="block text-slate-600">
+                      {m.note}
+                      {m.inputPrice !== null &&
+                        ` $${m.inputPrice} per million tokens read and $${m.outputPrice} per million written.`}
+                      {m.keepsData && ' Anthropic keeps requests for 30 days, so an account set to keep nothing cannot use it.'}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div>
           <label htmlFor="apiKey" className="block text-sm font-medium text-slate-700 mb-1">
             Anthropic API key
           </label>
@@ -113,6 +155,7 @@ export function APIKeyPanel() {
             The key is used through this app's server to call Anthropic. It is not saved, so you enter it again
             next time. Create one at console.anthropic.com, under API Keys.
           </p>
+          </div>
         </div>
       )}
 

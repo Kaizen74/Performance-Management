@@ -5,7 +5,7 @@ const CARD = 'bg-white rounded-lg shadow-sm border border-slate-200 p-6';
 
 export function RecommendationsPanel() {
   const {
-    selectedDocumentId, recommendations, addRecommendations, setCurrentStep, selectDocument, apiKey, goalAnalyses,
+    selectedDocumentId, recommendations, addRecommendations, setCurrentStep, selectDocument, apiKey, model, goalAnalyses,
   } = useAnalysis();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function RecommendationsPanel() {
       const response = await fetch(`/api/recommendations/${selectedDocumentId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey }),
+        body: JSON.stringify({ api_key: apiKey, model: model?.id }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'Suggestions could not be made.');
@@ -32,7 +32,7 @@ export function RecommendationsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [selectedDocumentId, apiKey, addRecommendations]);
+  }, [selectedDocumentId, apiKey, model, addRecommendations]);
 
   const needed = !!selectedDocumentId && !suggestions;
   useEffect(() => {

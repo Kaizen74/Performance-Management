@@ -46,7 +46,7 @@ def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     and at least one of: perspective, target, weight, keywords.
     """
     columns = {
-        'name': r'^(kpis?|kpi name|(strategic )?(priority|priorities|objectives?)|measure|goal)$',
+        'name': r'^(kpis?|kpi or priority|kpi name|(strategic )?(priority|priorities|objectives?)|measure|goal)$',
         'id': r'^(id|ids|code|ref|reference|no\.?|(kpi|priority|objective) (id|code|no\.?))$',
         'perspective': r'perspective|^bsc( category)?$|^category$',
         'target': r'^targets?\b|^threshold',
@@ -83,6 +83,16 @@ def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     'strategicThemes': [], 'weight': cell('weight') or None,
                 })
     return objectives
+
+
+def read_about(documents: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Answers from the "About" tab of the strategy template. Blank answers are left out."""
+    answers: Dict[str, str] = {}
+    for document in documents:
+        for table in document.get('tables') or []:
+            if table['sheet'].strip().lower() == 'about':
+                answers.update({row[0].strip().lower(): row[1].strip() for row in table['rows'] if len(row) > 1 and row[1].strip()})
+    return answers
 
 
 def _named_perspective(label: str) -> Optional[str]:
@@ -124,6 +134,7 @@ class StrategySynthesizer:
         }
         framework = self._validate_framework(framework)
         self._add_scorecard(framework, scorecard)
+        self._add_about(framework, read_about(documents))
 
         framework['metadata'] = {
             'frameworkId': str(uuid.uuid4()),
@@ -144,6 +155,21 @@ class StrategySynthesizer:
         for obj in scorecard:
             row = {k: v for k, v in obj.items() if k != 'perspective'}
             framework['strategicPerspectives'][obj['perspective']]['objectives'].append(row)
+
+    def _add_about(self, framework: Dict[str, Any], about: Dict[str, str]) -> None:
+        """What the person filled in themselves beats anything worked out from the text."""
+        scope = about.get('whose strategy is this?', '').lower()
+        for word, value in (('department', 'department'), ('team', 'team'), ('organisation', 'organization'), ('organization', 'organization')):
+            if word in scope:
+                framework['strategyScope'] = value
+                framework['scopeEntity'] = about.get('name') if value != 'organization' else None
+                break
+        purpose = framework['organizationalPurpose']
+        for key in ('vision', 'mission'):
+            if about.get(key):
+                purpose[key] = about[key]
+        if about.get('values'):
+            purpose['values'] = [v.strip() for v in re.split(r'[;,\n]', about['values']) if v.strip()]
 
     def _combine_documents(self, documents: List[Dict[str, Any]]) -> str:
         """Join the full text of every document. Nothing is filtered out here."""
@@ -509,7 +535,6 @@ class BuiltInStrategyReader:
         # Check for specific department/team patterns
         # Order matters - check more specific patterns first
         specific_patterns = [
-            (r'(People\s*&?\s*Development|PDT)', 'People & Development'),
             (r'(Talent\s*Management)\s+(?:team|department|strateg(?:y|ic)|goals)', 'Talent Management'),
             (r'(Organisation(?:al)?\s*Development|Organizational\s*Development)', 'Organizational Development'),
             (r'(Human\s*Resources?|HR)\s+(?:Strateg(?:y|ic)|Plan|Goals|Department)', 'Human Resources'),
@@ -520,6 +545,15 @@ class BuiltInStrategyReader:
             (r'(Sales)\s+(?:Department|Team|Strateg(?:y|ic)|Goals)', 'Sales'),
             (r'(Operations)\s+(?:Department|Team|Strateg(?:y|ic)|Goals)', 'Operations'),
         ]
+
+        # A title such as "Customer Care & Talent Strategy 2027" names its own unit
+        functions = (r'talent|people|learning|hr|human resources?|finance|procurement|marketing|sales|operations|'
+                     r'technology|it|legal|risk|audit|safety|communications|customer care|support|engineering')
+        for line in titles.split('\n'):
+            title = re.match(r'^\W*(.{2,50}?)\s+(?:team |department |division )?(?:strategy|strategic (?:plan|goals|priorities))\b', line, re.I)
+            unit = title.group(1).strip() if title else ''
+            if '&' in unit and re.search(rf'\b(?:{functions})\b', unit, re.I):
+                return {'is_team_specific': True, 'entity_name': unit, 'scope': 'department'}
 
         for pattern, entity_name in specific_patterns:
             if re.search(r'\b' + pattern, titles, re.IGNORECASE):
@@ -560,10 +594,10 @@ class BuiltInStrategyReader:
 
         if keyword_matches >= 2:
             # Infer department from keywords
-            if any(kw in text_lower for kw in ['talent', 'pdt', 'organisational development']):
+            if any(kw in text_lower for kw in ['talent', 'organisational development', 'organizational development']):
                 return {
                     'is_team_specific': True,
-                    'entity_name': 'People & Development',
+                    'entity_name': 'Talent Management',
                     'scope': 'department'
                 }
             elif any(kw in text_lower for kw in ['hr ', 'human resource', 'people strategy']):
@@ -720,9 +754,6 @@ class BuiltInStrategyReader:
         values = []
         lines = text.split('\n')
 
-        # Known Acme values for recognition
-        known_values = ['safety', 'customer focus', 'respect', 'excellence', 'teamwork']
-
         # Known corporate values for validation
         known_values = [
             'safety', 'customer focus', 'respect', 'excellence', 'teamwork',
@@ -733,23 +764,17 @@ class BuiltInStrategyReader:
             'ownership', 'openness', 'courage', 'learning', 'curiosity'
         ]
 
-        # Terms to exclude (business segments, regions, etc.)
+        # Words that name a unit, region or plan rather than a value
         excluded_terms = [
-            'services', 'service', 'solutions', 'operations',
-            'business', 'division', 'segment', 'management', 'logistics',
-            'retail', 'wholesale',
-            'emea', 'apac', 'americas', 'asia', 'europe', 'pacific',
-            'region', 'global', 'international', 'centralized',
-            'strategy', 'strategic', 'objective', 'goal', 'target',
-            'e-commerce', 'ecommerce', 'digital', 'technology', 'platform',
-            'offerings', 'provider', 'best-in-class', 'countries', 'territories'
+            'services', 'service', 'solutions', 'operations', 'business', 'division', 'segment', 'management',
+            'region', 'global', 'international', 'strategy', 'strategic', 'objective', 'goal', 'target',
+            'digital', 'technology', 'platform', 'provider', 'countries',
         ]
 
         # Headers that indicate a values or culture section
         values_header_patterns = [
             'values', 'our values', 'core values', 'people values', 'company values',
             'culture', 'our culture', 'company culture',
-            'acme values', 'acme people values'
         ]
 
         # Look for values/culture headers and extract content below
@@ -761,7 +786,8 @@ class BuiltInStrategyReader:
             is_values_header = False
             if len(line_clean) < 50:  # Headers are typically short
                 line_stripped = line_lower.strip(':').strip()
-                if line_stripped in values_header_patterns:
+                # "Our Values", or a company's own name in front: "Acme Values"
+                if line_stripped in values_header_patterns or re.fullmatch(r'[\w&.-]+( people)? values', line_stripped):
                     is_values_header = True
                 elif line_clean.endswith(':') and any(p in line_lower for p in ['value', 'culture']):
                     # "Values:" or "Our Culture:" style headers

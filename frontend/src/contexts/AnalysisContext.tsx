@@ -175,6 +175,16 @@ export interface BenchmarkResult {
   toReview: Array<{ ref: string; goal: string; raters: LinkStrength; app: LinkStrength }>;
 }
 
+export interface ClaudeModel {
+  id: string;
+  name: string;
+  note: string;
+  /** US dollars per million tokens; null when not known */
+  inputPrice: number | null;
+  outputPrice: number | null;
+  keepsData: boolean;
+}
+
 export type AnalysisStep =
   | 'apiConfig'
   | 'uploadStrategy'
@@ -191,6 +201,8 @@ export type AnalysisStep =
 interface AnalysisState {
   /** Empty means the built-in checker. Kept in memory only, so it is gone when the tab closes. */
   apiKey: string;
+  /** The Claude model that reads the goals. Null with the built-in checker. */
+  model: ClaudeModel | null;
   strategyDocuments: ProcessedDocument[];
   goalDocuments: ProcessedDocument[];
   strategicFramework: StrategicFramework | null;
@@ -207,7 +219,7 @@ interface AnalysisState {
 }
 
 interface AnalysisContextType extends AnalysisState {
-  setApiKey: (key: string) => void;
+  setReader: (apiKey: string, model: ClaudeModel | null) => void;
   addStrategyDocument: (doc: ProcessedDocument) => void;
   addGoalDocument: (doc: ProcessedDocument) => void;
   removeDocument: (docId: string, type: 'strategy' | 'goals') => void;
@@ -238,6 +250,7 @@ try {
 
 const initialState: AnalysisState = {
   apiKey: '',
+  model: null,
   strategyDocuments: [],
   goalDocuments: [],
   strategicFramework: null,
@@ -257,8 +270,8 @@ const AnalysisContext = createContext<AnalysisContextType | undefined>(undefined
 export function AnalysisProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AnalysisState>(initialState);
 
-  const setApiKey = useCallback((key: string) => {
-    setState(prev => ({ ...prev, apiKey: key }));
+  const setReader = useCallback((apiKey: string, model: ClaudeModel | null) => {
+    setState(prev => ({ ...prev, apiKey, model }));
   }, []);
 
   const addStrategyDocument = useCallback((doc: ProcessedDocument) => {
@@ -328,7 +341,7 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearAll = useCallback(() => {
-    setState(prev => ({ ...initialState, apiKey: prev.apiKey }));
+    setState(prev => ({ ...initialState, apiKey: prev.apiKey, model: prev.model }));
   }, []);
 
   const calculateTier = useCallback((alignmentScore: number, qualityScore: number) => {
@@ -344,7 +357,7 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
 
   const value: AnalysisContextType = {
     ...state,
-    setApiKey,
+    setReader,
     addStrategyDocument,
     addGoalDocument,
     removeDocument,

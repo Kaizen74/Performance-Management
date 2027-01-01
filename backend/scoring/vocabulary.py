@@ -4,7 +4,7 @@ Plain business English for the built-in checker.
 CONCEPTS groups different words for the same thing ("lost-time injury" and
 "safety"). `measure` concepts are things that can go up or down; `topic`
 concepts are only areas of work. Words are matched whole, never as fragments:
-"fees" does not contain "ART", and "Maintown" does not contain "AI".
+"starters" does not contain "ART", and "maintain" does not contain "AI".
 """
 
 CONCEPTS = {
@@ -26,7 +26,7 @@ CONCEPTS = {
                                           'voice of customer', 'voc', 'service level', 'service levels', 'sla', 'slas',
                                           'complaint', 'complaints', 'customer claims']),
     'punctuality': ('measure', ['on time', 'otp', 'punctuality', 'punctual', 'delay', 'delays', 'turnaround']),
-    'processing time': ('measure', ['queue time', 'cycle time', 'lead time', 'processing time', 'waiting time']),
+    'processing time': ('measure', ['cycle time', 'lead time', 'processing time', 'waiting time']),
     'quality': ('measure', ['defect', 'defects', 'error rate', 'errors', 'rework', 'quality']),
     'productivity': ('measure', ['productivity', 'productive', 'efficiency', 'efficient', 'throughput', 'labour hours',
                                  'labor hours', 'man hours', 'manhours', 'utilisation', 'lean', 'six sigma',

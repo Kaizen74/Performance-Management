@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { TemplateLinks } from './TemplateLinks';
 import { useAnalysis } from '../contexts/AnalysisContext';
 
 interface UploadedEmployee {
@@ -132,8 +133,8 @@ export function GoalsTableUploader() {
           Upload Employee Goals Table
         </h2>
         <p className="text-slate-500 mb-6">
-          Upload a CSV or Excel file exported from your HR system (e.g., Workday, SAP SuccessFactors)
-          containing employee performance goals.
+          Upload the completed template, or a CSV or Excel export from your HR system
+          (e.g., Workday, SAP SuccessFactors).
         </p>
 
         {/* Upload Error */}
@@ -142,6 +143,8 @@ export function GoalsTableUploader() {
             {uploadError}
           </div>
         )}
+
+        {!uploadResult && <TemplateLinks kind="goals" />}
 
         {/* Drop Zone - only show if no file uploaded yet */}
         {!uploadResult && (
@@ -295,7 +298,7 @@ export function GoalsTableUploader() {
         <h4 className="font-medium text-blue-800 mb-2">Tips for Best Results</h4>
         <ul className="text-sm text-blue-700 space-y-1">
           <li>Ensure your file has a column with employee names</li>
-          <li>Goals can be in a single column (comma or newline separated) or multiple columns</li>
+          <li>Use one row per goal. Goals numbered 1, 2, 3 in one cell, or in columns named Goal 1, Goal 2, also work</li>
           <li>Include job title, department, and seniority level for richer analysis</li>
           <li>The system will automatically detect column mappings</li>
         </ul>

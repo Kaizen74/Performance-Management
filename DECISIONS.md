@@ -6,6 +6,30 @@ accidental.
 
 ---
 
+## 2027-01-01 (before Phase 2)
+
+**People choose the Claude model, and Opus comes first.**
+The Setup screen offers the latest Opus and the latest Sonnet with their prices. One
+choice is used for the whole run, so everyone's goals are read by the same model. The
+list is fixed rather than "always the newest", because a new model can score
+differently and the HR check would have to be repeated.
+
+**Nothing in the app is specific to one company.**
+Company values, business names, a department name and pay-grade bands had been built
+into the code. They are gone. Department names are now read from the document itself,
+and grade names come from the private `SGAA_GRADES` setting. Test data and examples
+describe a made-up furniture retailer.
+
+**Two templates, not one.**
+A strategy changes yearly and goals change often, and usually different people fill
+them in. Each has a worked example with comments, and a test checks that the app's
+scores agree with those comments. Older layouts still work.
+
+**Strategy files are read together.**
+Each upload used to delete the one before, so only the last of five files counted.
+
+---
+
 ## 2027-01-01 (Phase 1)
 
 **The reader reports evidence, and fixed rules give the score.**

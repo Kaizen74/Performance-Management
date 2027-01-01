@@ -21,7 +21,7 @@ from scoring import BuiltInChecker
 # Mock framework (simplified)
 MOCK_FRAMEWORK = {
     "organizationalPurpose": {
-        "vision": "Leading sustainable logistics provider",
+        "vision": "Leading sustainable furniture retailer",
         "mission": "Excellence through innovation",
         "values": ["Innovation", "Sustainability", "Excellence"]
     },

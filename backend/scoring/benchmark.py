@@ -39,7 +39,7 @@ GUIDE = [
     ('KPI or priority ID', None),
     (None, 'For Direct or Partial, enter the ID of the best match from the "Strategy" sheet.'),
     ('States a result?', None),
-    ('Yes', 'Something will have changed, and you could check it. Example: "Waiting time down to 4 hours".'),
+    ('Yes', 'Something will have changed, and you could check it. Example: "Waiting time down to 4 minutes".'),
     ('No', 'It describes an activity. Example: "Attend 5 workshops", "Launch the programme".'),
 ]
 

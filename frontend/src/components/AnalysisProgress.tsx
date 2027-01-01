@@ -11,6 +11,7 @@ interface Step {
 export function AnalysisProgress() {
   const {
     apiKey,
+    model,
     setCurrentStep,
     setProcessing,
     setStrategicFramework,
@@ -54,7 +55,7 @@ export function AnalysisProgress() {
       const strategyResponse = await fetch('/api/analyze/strategy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey }),
+        body: JSON.stringify({ api_key: apiKey, model: model?.id }),
       });
 
       if (!strategyResponse.ok) {
@@ -76,6 +77,7 @@ export function AnalysisProgress() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           api_key: apiKey,
+          model: model?.id,
           framework_id: framework.metadata?.frameworkId,
         }),
       });

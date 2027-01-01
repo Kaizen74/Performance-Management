@@ -23,10 +23,12 @@ from analyzers import (
     ClaudeError,
     GoalRecommendationEngine,
     StrategySynthesizer,
+    available_models,
 )
 from scoring import BuiltInChecker, strategy_items
 from scoring.benchmark import build_rating_sheet, compare, read_rating_sheet, tool_ratings
 from exports import ExcelExportEngine, PDFExportEngine
+from exports.templates import build_template
 
 
 router = APIRouter()
@@ -45,10 +47,17 @@ def _remove_file(path: str) -> None:
 ALLOW_BUILT_IN = os.environ.get('USE_MOCK', 'true').lower() == 'true'
 
 
-def reader_for(api_key: str, built_in):
+def claude_for(api_key: str, model: Optional[str]) -> ClaudeClient:
+    """Claude with the chosen model, which must be one the Setup screen offers."""
+    if model and model not in {m['id'] for m in available_models()}:
+        raise HTTPException(status_code=400, detail=f"{model} is not one of the models this app offers.")
+    return ClaudeClient(api_key=api_key.strip(), model=model)
+
+
+def reader_for(api_key: str, built_in, model: Optional[str] = None):
     """Claude when a key is given, otherwise the built-in equivalent."""
     if api_key and api_key.strip():
-        return ClaudeClient(api_key=api_key.strip())
+        return claude_for(api_key, model)
     if ALLOW_BUILT_IN:
         return built_in()
     raise HTTPException(status_code=400, detail="An API key is required.")
@@ -67,6 +76,7 @@ def problem(e: Exception) -> HTTPException:
 
 class APIKeyRequest(BaseModel):
     apiKey: str
+    model: Optional[str] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -102,10 +112,31 @@ def clear_results() -> None:
 def test_connection(request: APIKeyRequest):
     """Check an API key, or confirm that the built-in checker may be used."""
     if request.apiKey.strip():
-        return ClaudeClient(api_key=request.apiKey.strip()).check_connection()
+        return claude_for(request.apiKey, request.model).check_connection()
     if ALLOW_BUILT_IN:
         return {"connected": True, "reason": None, "message": "Using the built-in checker."}
     return {"connected": False, "reason": "key_required", "message": "This server needs an API key."}
+
+
+@router.get("/models")
+def models():
+    """The Claude models people can choose, and whether the built-in checker is allowed."""
+    return {"models": available_models(), "builtInAllowed": ALLOW_BUILT_IN}
+
+
+@router.get("/templates/{kind}")
+def template(kind: str, example: bool = False):
+    """A blank workbook to fill in, or the same workbook filled in with a made-up company."""
+    if kind not in ('strategy', 'goals'):
+        raise HTTPException(status_code=404, detail="There is a strategy template and a goals template.")
+    with tempfile.NamedTemporaryFile(suffix='.xlsx', prefix='sgaa_template_', delete=False) as tmp:
+        path = tmp.name
+    build_template(kind, filled=example).save(path)
+    return FileResponse(
+        path=path, filename=f"{kind}_{'example' if example else 'template'}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        background=BackgroundTask(_remove_file, path)
+    )
 
 
 @router.post("/upload/goals-table")
@@ -195,9 +226,13 @@ async def upload_goals_table(
 @router.post("/upload/{document_type}")
 async def upload_document(
     document_type: str,
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    add: bool = False
 ):
-    """Upload and process a document."""
+    """
+    Upload and process a document. A strategy file replaces earlier ones
+    unless `add` is set, which the screen does for the second file onwards.
+    """
     if document_type not in ['strategy', 'goals']:
         raise HTTPException(status_code=400, detail="Invalid document type")
 
@@ -209,7 +244,7 @@ async def upload_document(
 
     try:
         # Clear previous documents of same type to prevent stale data
-        if document_type == 'strategy':
+        if document_type == 'strategy' and not add:
             # Clear old strategy documents and framework
             old_strategy_ids = [
                 doc_id for doc_id, doc in document_store.items()
@@ -291,7 +326,7 @@ async def delete_document(document_id: str):
 
 
 @router.post("/analyze/strategy")
-def analyze_strategy(api_key: str = Body(..., embed=True)):
+def analyze_strategy(api_key: str = Body(...), model: Optional[str] = Body(None)):
     """Read the strategy documents into a framework."""
     strategy_docs = [d for d in document_store.values() if d['documentType'] == 'strategy']
     if not strategy_docs:
@@ -301,7 +336,7 @@ def analyze_strategy(api_key: str = Body(..., embed=True)):
         # Clear old framework data to prevent stale results
         framework_store.clear()
         clear_results()
-        synthesizer = StrategySynthesizer(claude_client=reader_for(api_key, BuiltInStrategyReader))
+        synthesizer = StrategySynthesizer(claude_client=reader_for(api_key, BuiltInStrategyReader, model))
         framework = synthesizer.analyze(strategy_docs)
         framework_store[framework['metadata']['frameworkId']] = framework
         return framework
@@ -312,7 +347,8 @@ def analyze_strategy(api_key: str = Body(..., embed=True)):
 @router.post("/analyze/goals")
 def analyze_goals(
     api_key: str = Body(...),
-    framework_id: Optional[str] = Body(None)
+    framework_id: Optional[str] = Body(None),
+    model: Optional[str] = Body(None)
 ):
     """Analyse every uploaded goal document against the framework."""
     goal_docs = [d for d in document_store.values() if d['documentType'] == 'goals']
@@ -329,7 +365,7 @@ def analyze_goals(
         )
 
     try:
-        analyzer = AlignmentAnalyzer(framework, claude_client=reader_for(api_key, BuiltInChecker))
+        analyzer = AlignmentAnalyzer(framework, claude_client=reader_for(api_key, BuiltInChecker, model))
         analyses = analyzer.analyze_batch(goal_docs)
         # If every document failed for the same reason (a rejected key, say), report that
         errors = {a.get('error') for a in analyses}
@@ -359,12 +395,12 @@ def current_framework() -> dict:
 # IMPORTANT: Portfolio routes must come BEFORE the {document_id} route
 # to prevent FastAPI from matching "portfolio" as a document_id
 @router.post("/recommendations/portfolio")
-def generate_portfolio_recommendations(api_key: str = Body(..., embed=True)):
+def generate_portfolio_recommendations(api_key: str = Body(...), model: Optional[str] = Body(None)):
     """Summarise what the whole group's goals cover and miss."""
     if not analysis_store:
         raise HTTPException(status_code=400, detail="No goal analyses available. Run goal analysis first.")
     try:
-        engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser))
+        engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser, model))
         recommendations = engine.generate_portfolio_recommendations(current_framework(), list(analysis_store.values()))
         portfolio_recommendations_store['latest'] = recommendations
         return recommendations
@@ -381,12 +417,12 @@ async def get_portfolio_recommendations():
 
 
 @router.post("/recommendations/{document_id}")
-def generate_recommendations(document_id: str, api_key: str = Body(..., embed=True)):
+def generate_recommendations(document_id: str, api_key: str = Body(...), model: Optional[str] = Body(None)):
     """Suggest how to improve one person's goals."""
     if document_id not in analysis_store:
         raise HTTPException(status_code=404, detail="Analysis not found for document")
     try:
-        engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser))
+        engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser, model))
         recommendations = engine.generate_recommendations(current_framework(), analysis_store[document_id])
         recommendation_store[document_id] = recommendations
         return recommendations

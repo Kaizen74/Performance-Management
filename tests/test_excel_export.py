@@ -21,7 +21,7 @@ from exports.pdf_export_engine import PDFExportEngine, generate_pdf_export
 # Mock strategic framework
 MOCK_FRAMEWORK = {
     "organizationalPurpose": {
-        "vision": "To be the leading sustainable logistics provider in Asia-Pacific by 2030",
+        "vision": "To be the leading sustainable furniture retailer in the region by 2030",
         "mission": "We deliver excellence through innovation",
         "values": ["Innovation", "Sustainability", "Excellence"]
     },
@@ -40,7 +40,7 @@ MOCK_FRAMEWORK = {
         },
         "internalProcess": {
             "objectives": [
-                {"id": "P1", "objective": "AI route optimization", "keyMeasures": ["Efficiency"]},
+                {"id": "P1", "objective": "AI demand forecasting", "keyMeasures": ["Efficiency"]},
                 {"id": "P2", "objective": "Carbon neutrality 2028", "keyMeasures": ["Emissions"]},
                 {"id": "P3", "objective": "Operational efficiency", "keyMeasures": ["Cost per unit"]}
             ]

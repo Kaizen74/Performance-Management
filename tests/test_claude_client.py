@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 from fastapi.testclient import TestClient
 
 from analyzers import AlignmentAnalyzer, ClaudeClient, ClaudeError, StrategySynthesizer
+from analyzers.claude_client import MODELS, available_models
 from api import routes
 from main import app
 
@@ -41,7 +42,8 @@ class FakeAnthropic(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(('127.0.0.1', 0), Handler)
         self.requests, self.reply, self.stop_reason = [], None, 'end_turn'
-        self.models = {ClaudeClient.DEFAULT_MODEL}
+        self.models = {m['id'] for m in MODELS}
+        self.broken_replies = 0
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -82,6 +84,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if REFUSED_SETTINGS & set(body) or body['messages'][-1]['role'] != 'user':
             return self.fail(400, 'invalid_request_error')
+        if self.server.broken_replies:
+            self.server.broken_replies -= 1
+            return self.send(200, {
+                'id': 'msg_0', 'type': 'message', 'role': 'assistant', 'model': body['model'], 'stop_sequence': None,
+                'stop_reason': 'schema_enforcement_failed', 'usage': {'input_tokens': 1, 'output_tokens': 1},
+                'content': [{'type': 'text', 'text': '{"goals": ['}]})
         reply = self.server.reply(body) if callable(self.server.reply) else self.server.reply
         self.send(200, {
             'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': body['model'],
@@ -200,6 +208,38 @@ class TestReading:
         assert error.value.kind == kind
 
 
+class TestReplyOutOfFormat:
+    def test_one_bad_reply_is_asked_again(self, server):
+        server.reply, server.broken_replies = goal_reply, 1
+        readings = ClaudeClient(api_key=KEY).read_goals([], [{'goalId': 'G1', 'goalText': 'Cut injuries'}])
+        assert len(readings) == 1 and len(server.requests) == 2
+
+    def test_two_bad_replies_are_an_error(self, server):
+        server.reply, server.broken_replies = goal_reply, 2
+        with pytest.raises(ClaudeError) as error:
+            ClaudeClient(api_key=KEY).read_goals([], [{'goalId': 'G1', 'goalText': 'Cut injuries'}])
+        assert error.value.kind == 'bad_response'
+
+
+class TestChoosingAModel:
+    def test_opus_is_offered_first(self):
+        with TestClient(app) as client:
+            models = client.get('/api/models').json()['models']
+        assert models[0]['id'] == 'claude-opus-5-6'
+        assert len(models) == 2
+
+    def test_a_newer_model_can_be_added_by_setting(self, monkeypatch):
+        monkeypatch.setattr(ClaudeClient, 'DEFAULT_MODEL', 'claude-opus-9')
+        assert [m['id'] for m in available_models()][0] == 'claude-opus-9'
+        assert len(available_models()) == 3
+
+    def test_a_model_not_on_offer_is_refused(self, server):
+        with TestClient(app) as client:
+            response = client.post('/api/test-connection', json={'apiKey': KEY, 'model': 'claude-made-up'})
+        assert response.status_code == 400
+        assert server.requests == []
+
+
 class TestThroughTheApp:
     """The same, through the routes the screens use."""
 
@@ -216,12 +256,24 @@ class TestThroughTheApp:
             yield client
             client.post('/api/reset')
 
-    def test_full_run(self, server, client):
+    @pytest.mark.parametrize('model', [m['id'] for m in MODELS])
+    def test_full_run_uses_the_chosen_model_throughout(self, server, client, model):
         server.reply = lambda body: goal_reply(body) if '<goals>' in str(body['messages']) else STRATEGY_REPLY
-        assert client.post('/api/analyze/strategy', json={'api_key': KEY}).status_code == 200
-        response = client.post('/api/analyze/goals', json={'api_key': KEY})
+        choice = {'api_key': KEY, 'model': model}
+        assert client.post('/api/test-connection', json={'apiKey': KEY, 'model': model}).json()['connected'] is True
+        assert client.post('/api/analyze/strategy', json=choice).status_code == 200
+        response = client.post('/api/analyze/goals', json=choice)
         assert response.status_code == 200, response.text
-        assert [a['overallAlignmentScore'] for a in response.json()['analyses']] == [100, 100]
+        analyses = response.json()['analyses']
+        assert [a['overallAlignmentScore'] for a in analyses] == [100, 100]
+        assert {a['scoring']['model'] for a in analyses} == {model}
+        for path, reply in ((f"/api/recommendations/{analyses[0]['documentId']}", {'suggestions': []}),
+                            ('/api/recommendations/portfolio', {
+                                'overallHealth': '', 'narrative': '', 'keyThemes': [], 'strategicGaps': [],
+                                'systemicRecommendations': [], 'priorityActions': []})):
+            server.reply = reply
+            assert client.post(path, json=choice).status_code == 200
+        assert {r['model'] for r in server.requests} == {model}
 
     def test_failure_is_an_error_not_a_page_of_zeros(self, server, client):
         """A rejected key used to come back as "success" with every score at zero."""

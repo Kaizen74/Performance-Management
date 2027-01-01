@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useAnalysis } from '../contexts/AnalysisContext';
+import { TemplateLinks } from './TemplateLinks';
 
 interface DocumentUploaderProps {
   category: 'strategy' | 'goals';
@@ -34,7 +35,7 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
       const files = Array.from(e.dataTransfer.files);
       await processFiles(files);
     },
-    [addDocument]
+    [addDocument, documents.length]
   );
 
   const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -61,13 +62,15 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
     setUploading(true);
     setUploadError(null);
 
-    for (const file of filesToProcess) {
+    for (const [index, file] of filesToProcess.entries()) {
       try {
         // Upload file to backend API
         const formData = new FormData();
         formData.append('file', file);
 
-        const response = await fetch(`/api/upload/${category}`, {
+        // The first file starts a new set; the rest join it
+        const add = documents.length + index > 0;
+        const response = await fetch(`/api/upload/${category}?add=${add}`, {
           method: 'POST',
           body: formData,
         });
@@ -148,6 +151,8 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
             {uploadError}
           </div>
         )}
+
+        {category === 'strategy' && <TemplateLinks kind="strategy" />}
 
         {/* Drop Zone */}
         <div

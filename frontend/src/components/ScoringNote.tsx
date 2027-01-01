@@ -10,7 +10,7 @@ const BENCHMARK_LABELS = {
 
 /** Who read the goals, whether people have checked it, and what the scores are for. */
 export function ScoringNote() {
-  const { goalAnalyses, benchmark, setCurrentStep } = useAnalysis();
+  const { goalAnalyses, benchmark, model, setCurrentStep } = useAnalysis();
   const scoring = goalAnalyses[0]?.scoring;
   if (!scoring) return null;
 
@@ -22,7 +22,7 @@ export function ScoringNote() {
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
         <span className="font-semibold text-slate-900">
-          {scoring.method === 'claude' ? 'Read by Claude' : 'Read by the built-in checker'}
+          {scoring.method === 'claude' ? `Read by ${model?.name ?? 'Claude'}` : 'Read by the built-in checker'}
         </span>
         <span>{BENCHMARK_LABELS[benchmark?.status ?? 'none']}</span>
         <button

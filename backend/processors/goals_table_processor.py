@@ -4,6 +4,7 @@ Processes CSV/Excel files containing employee goals from HR systems (Workday, SA
 """
 
 import csv
+import os
 import re
 import uuid
 from typing import List, Dict, Any, Optional
@@ -11,6 +12,30 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 
 from scoring.goals import split_cell
+
+SENIORITY_LEVELS = ('individual contributor', 'team leader', 'senior management')
+
+
+def grade_level(grade: Optional[str], setting: str) -> Optional[str]:
+    """
+    Look a grade up in the SGAA_GRADES setting, such as
+    "G1-G5 = individual contributor; G6-G9 = team leader; VP = senior management".
+    Grade structures are private to each organisation, so none are built in.
+    """
+    code = (grade or '').split('(')[0].strip().lower()
+    if not code:
+        return None
+    for rule in setting.split(';'):
+        names, _, level = rule.partition('=')
+        level = level.strip().lower()
+        if level not in SENIORITY_LEVELS:
+            continue
+        for name in (n.strip().lower() for n in names.split(',')):
+            span = re.fullmatch(r'([a-z]+)(\d+)\s*-\s*\1(\d+)', name)
+            own = re.fullmatch(r'([a-z]+)(\d+)', code)
+            if name == code or (span and own and span[1] == own[1] and int(span[2]) <= int(own[2]) <= int(span[3])):
+                return level
+    return None
 
 
 @dataclass
@@ -98,7 +123,7 @@ class GoalsTableProcessor:
         'subject grade group', 'grade group', 'job grade', 'position grade'
     ]
 
-    # Pay scale patterns for salary grade (SVP, G7-G1, A3-A1)
+    # Pay scale patterns for salary grade 
     PAYSCALE_PATTERNS = [
         'subject payscale group', 'payscale group', 'pay scale', 'salary grade', 'pay grade'
     ]
@@ -163,7 +188,7 @@ class GoalsTableProcessor:
             Dictionary containing processed employee goals
         """
         # Read the file
-        df = self._read_file(file_path)
+        df = self._read_file(file_path).dropna(how='all')
 
         if df.empty:
             raise ValueError("The file contains no data")
@@ -245,7 +270,7 @@ class GoalsTableProcessor:
             'company': None,  # Company/Organization
             'seniority': None,
             'grade_group': None,  # Subject Grade Group (SVP, VP, AVP, etc.)
-            'payscale': None,  # Subject Payscale Group (G7-G1, A3-A1)
+            'payscale': None,  # Subject Payscale Group
             'goal_columns': [],
             'goal_title_columns': [],  # Short title/category columns like "Goal Title" or "KPI Name"
             'goal_description_columns': [],  # Detailed goal text columns like "Goal Description" or "KPI Metric"
@@ -270,7 +295,7 @@ class GoalsTableProcessor:
                 if pattern.startswith('subject '):
                     # For Subject patterns, require exact match (minus any trailing codes)
                     # e.g., "subject full name" should match column "Subject Full Name"
-                    col_base = col_name.split('(')[0].strip()  # Remove trailing codes like "(12345678)"
+                    col_base = col_name.split('(')[0].strip()  # Remove trailing codes in brackets
                     if col_base == pattern or col_name == pattern:
                         return True
                 else:
@@ -331,7 +356,7 @@ class GoalsTableProcessor:
                     mapping['grade_group'] = original
                     continue
 
-            # Check payscale (Subject Payscale Group - G7-G1, A3-A1)
+            # Check payscale (Subject Payscale Group)
             if mapping['payscale'] is None:
                 if any(pattern in col for pattern in self.PAYSCALE_PATTERNS):
                     mapping['payscale'] = original
@@ -840,77 +865,30 @@ class GoalsTableProcessor:
         payscale: Optional[str] = None
     ) -> Optional[str]:
         """
-        Infer seniority level using three categories:
-        - 'individual contributor': Entry-level with no managerial responsibility
-        - 'team leader': Managerial roles with direct reports
-        - 'senior management': Executive/senior leadership roles
+        Place someone in one of three groups, used only for filtering results:
+        'individual contributor', 'team leader' or 'senior management'.
 
-        Priority: Grade Group > Pay Scale > Job Title
-
-        Grade Group mapping:
-        - Senior Management: CEO, SVP, Global Head
-        - Team Leader: AVP, SM (Senior Manager), MGR (Manager)
-        - Individual Contributor: Associate
-
-        Pay Scale (Salary Group) mapping:
-        - Senior Management: CEO, SVP, G6, G7
-        - Team Leader: G1-G5
-        - Individual Contributor: A1-A3
+        Order: a level stated in those words, the organisation's own grades
+        (the SGAA_GRADES setting), common grade names, then the job title.
         """
-        import re
+        stated = (seniority_value or '').strip().lower().rstrip('s')
+        for level in SENIORITY_LEVELS:
+            if stated == level:
+                return level
 
-        # FIRST: Check Grade Group (Subject Grade Group) - most explicit seniority indicator
-        # NOTE: VP is NOT in Grade Group list - VP seniority is determined by Pay Scale (G6/G7 = Sr Mgmt, G1-G5 = Team Leader)
-        if grade_group:
-            grade_lower = grade_group.lower().strip()
-            # Remove parenthetical codes like "(VP)" from "VP (VP)"
-            grade_base = grade_lower.split('(')[0].strip()
-
-            # Senior Management grades: CEO, SVP, Global Head
-            if grade_base in ['ceo', 'svp', 'global head'] or 'ceo' in grade_lower or 'svp' in grade_lower or 'global head' in grade_lower:
+        for grade in (grade_group, payscale):
+            level = grade_level(grade, os.environ.get('SGAA_GRADES', ''))
+            if level:
+                return level
+            lower = (grade or '').lower()
+            if re.search(r'\b(ceo|chief|svp|evp|global head)\b', lower):
                 return 'senior management'
-
-            # Team Leader grades: AVP, SM (Senior Manager), MGR (Manager)
-            # NOTE: VP is NOT included here - VP seniority is determined by payscale
-            if grade_base in ['avp', 'sm', 'mgr', 'senior manager', 'manager']:
+            if re.search(r'\b(avp|sm|mgr|manager)\b', lower):
                 return 'team leader'
-            # Check for AVP, SM, MGR patterns in full grade string
-            if any(x in grade_lower for x in ['avp', 'senior manager', 'mgr']):
-                return 'team leader'
-            # Check for 'manager' but exclude 'senior manager' (already checked) and ensure not matching partial words
-            if 'manager' in grade_lower and 'senior manager' not in grade_lower:
-                return 'team leader'
-
-            # Individual Contributor grades: Associate
-            if grade_base in ['as', 'associate'] or 'associate' in grade_lower:
-                return 'individual contributor'
-            # Check for 'as' as standalone (not part of another word)
-            if grade_base == 'as' or ' as' in grade_lower or grade_lower.endswith(' as'):
+            if re.search(r'\bassociate\b', lower):
                 return 'individual contributor'
 
-        # SECOND: Check Pay Scale (Subject Payscale Group / Salary Group)
-        if payscale:
-            pay_lower = payscale.lower().strip()
-
-            # Senior Management pay scales: CEO, SVP, G6, G7
-            if 'ceo' in pay_lower or 'svp' in pay_lower:
-                return 'senior management'
-
-            # G-band grades
-            g_match = re.search(r'g(\d+)', pay_lower)
-            if g_match:
-                g_level = int(g_match.group(1))
-                if g_level >= 6:  # G6, G7 = Senior Management
-                    return 'senior management'
-                else:  # G1-G5 = Team Leader
-                    return 'team leader'
-
-            # A-band grades (A1-A3): Individual Contributor
-            a_match = re.search(r'a(\d+)', pay_lower)
-            if a_match:
-                return 'individual contributor'
-
-        # THIRD: Infer from Job Title (fallback)
+        # Otherwise go by the job title
         if not job_title:
             return 'individual contributor'
 

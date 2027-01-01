@@ -16,12 +16,12 @@ from analyzers.strategy_synthesizer import StrategySynthesizer, BuiltInStrategyR
 
 # Mock strategy document content
 MOCK_STRATEGY_CONTENT = """
-VISION: To be the leading sustainable logistics provider in Asia-Pacific by 2030.
+VISION: To be the leading sustainable furniture retailer in the region by 2030.
 
 MISSION: We deliver excellence through innovation, connecting businesses to opportunities while minimizing environmental impact.
 
 STRATEGIC PRIORITIES:
-1. Digital Transformation - Implement AI-driven route optimization
+1. Digital Transformation - Implement AI-driven demand forecasting
 2. Sustainability Leadership - Achieve carbon neutrality by 2028
 3. Customer Excellence - NPS > 70 across all segments
 4. Operational Efficiency - 15% reduction in unit costs
@@ -84,7 +84,7 @@ class TestStrategySynthesizer:
         # Check vision contains key terms
         assert 'vision' in purpose
         assert purpose['vision'], "Vision should not be empty"
-        assert 'sustainable' in purpose['vision'].lower() or 'logistics' in purpose['vision'].lower()
+        assert 'sustainable' in purpose['vision'].lower() or 'furniture' in purpose['vision'].lower()
 
         # Check mission exists
         assert 'mission' in purpose
@@ -229,7 +229,7 @@ class TestStrategySynthesizer:
         documents = [
             {
                 'fileName': 'vision_doc.pdf',
-                'extractedText': 'VISION: Leading sustainable logistics provider',
+                'extractedText': 'VISION: Leading sustainable furniture retailer',
                 'structuredSections': []
             },
             {
@@ -351,7 +351,7 @@ class TestStrategyScopeDetection:
 
     def test_department_strategy_detected(self):
         text = """
-        People & Development Strategy 2026
+        Learning & Talent Strategy 2026
 
         Talent Priorities:
         1. Succession Planning - Build leadership pipeline for critical roles
@@ -359,7 +359,7 @@ class TestStrategyScopeDetection:
         """
         result = self.client.analyze_strategy(text)
         assert result['strategyScope'] == 'department'
-        assert result['scopeEntity'] == 'People & Development'
+        assert result['scopeEntity'] == 'Learning & Talent'
 
     def test_it_strategic_goals_detected_as_department(self):
         text = """

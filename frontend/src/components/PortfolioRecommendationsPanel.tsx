@@ -57,7 +57,7 @@ interface PortfolioRecommendations {
 }
 
 export function PortfolioRecommendationsPanel() {
-  const { setCurrentStep, apiKey, goalAnalyses } = useAnalysis();
+  const { setCurrentStep, apiKey, model, goalAnalyses } = useAnalysis();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recommendations, setRecommendations] = useState<PortfolioRecommendations | null>(null);
@@ -70,7 +70,7 @@ export function PortfolioRecommendationsPanel() {
       const response = await fetch('/api/recommendations/portfolio', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey }),
+        body: JSON.stringify({ api_key: apiKey, model: model?.id }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || 'The group summary could not be made.');
@@ -80,7 +80,7 @@ export function PortfolioRecommendationsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [apiKey, goalAnalyses.length]);
+  }, [apiKey, model, goalAnalyses.length]);
 
   useEffect(() => {
     fetchRecommendations();

@@ -7,6 +7,9 @@ import re
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
+# Tabs of the download template that explain it. They are never part of a strategy.
+TEMPLATE_HELP_SHEETS = ('how to fill this in', 'worked example')
+
 
 @dataclass
 class Section:
@@ -59,7 +62,9 @@ class XLSXExtractor:
 
             for sheet_name in sheet_names:
                 try:
-                    df = self.pd.read_excel(xlsx, sheet_name=sheet_name)
+                    if sheet_name.strip().lower() in TEMPLATE_HELP_SHEETS:
+                        continue
+                    df = self.pd.read_excel(xlsx, sheet_name=sheet_name).dropna(how='all')
 
                     # Skip empty sheets
                     if df.empty:

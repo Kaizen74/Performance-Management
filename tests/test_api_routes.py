@@ -22,12 +22,12 @@ from api import routes
 
 
 STRATEGY_TEXT = """
-VISION: To be the leading sustainable logistics provider in Asia-Pacific by 2030.
+VISION: To be the leading sustainable furniture retailer in the region by 2030.
 
 MISSION: We deliver excellence through innovation, connecting businesses to opportunities.
 
 STRATEGIC PRIORITIES:
-1. Digital Transformation - Implement AI-driven route optimization
+1. Digital Transformation - Implement AI-driven demand forecasting
 2. Customer Excellence - NPS > 70 across all segments
 3. Operational Efficiency - 15% reduction in unit costs
 4. Talent Development - Build future-ready workforce with digital skills

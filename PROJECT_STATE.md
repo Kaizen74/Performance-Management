@@ -43,6 +43,9 @@ new work — never build on a broken base.
 | **HR check** | New screen: download a blind rating sheet, upload two finished ones, see whether the app can be relied on. |
 | **Claude** | The two models the app used were retired, so every key failed. It now uses a current model, and the model is a setting. |
 | **No-key mode** | The documentation promised it, but the Setup screen blocked it. It now works. |
+| **Model choice** | The Setup screen offers the latest Claude Opus and Sonnet. |
+| **Templates** | Blank and filled-in Excel templates to download on both upload screens. |
+| **Company data** | All company-specific names, grades and sample data removed from the app. Older commits still contain some. |
 | **Invented figures** | Removed: predicted score gains, fixed group statistics, random sample scores, filler objectives. |
 | **API key** | Was saved in the browser, although the README said it was not. Now kept in memory only, and old copies are deleted. |
 | **Docker** | The backend container could not start. Both containers now run, and the whole journey was tested inside them. They open only on the computer that runs them. |

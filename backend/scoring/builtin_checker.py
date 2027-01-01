@@ -109,7 +109,7 @@ class BuiltInChecker:
         """
         The words that state a result, if the goal states one.
 
-        A result moves a measure: "reduce waiting time to 4h", "attrition at 6.3%".
+        A result moves a measure: "reduce waiting time to 4 minutes", "staff turnover at 9%".
         A number on its own is not enough: "attend 5 meetings" counts activity.
         """
         if not target:

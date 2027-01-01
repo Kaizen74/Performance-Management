@@ -30,7 +30,7 @@ RETAILER = framework(
     ('F1', 'financial', 'Grow revenue by 8% by March 2028'),
     ('C1', 'customer', 'On-time delivery of 95%'),
     ('P1', 'internalProcess', 'Lost-time injury rate below 0.8'),
-    ('P2', 'internalProcess', 'Average order waiting time of 4 hours'),
+    ('P2', 'internalProcess', 'Average waiting time of 4 minutes'),
     ('L1', 'learningGrowth', 'Key role succession cover of 80%'),
 )
 BAKERY = framework(
@@ -41,7 +41,7 @@ BAKERY = framework(
 REAL_GOALS = [
     'Cut lost-time injuries from 12 to 8 by March 2028',
     'Raise on-time delivery from 91% to 95% by December 2027',
-    'Reduce average order waiting time from 6 to 4 hours by June 2027',
+    'Reduce average waiting time from 6 to 4 minutes by June 2027',
 ]
 JUNK_GOALS = [
     'Attend 5 customer meetings', 'Send 3 birthday emails to employees', 'Repaint 2 office doors',
@@ -128,8 +128,8 @@ class TestNothingIrrelevantCounts:
         assert score(goals)['overallAlignmentScore'] == score(goals[::-1])['overallAlignmentScore']
 
     @pytest.mark.parametrize('goal,kpi', [
-        ('Open a station in Maintown by 2027', 'AI use cases in production'),       # m-AI-ntown
-        ('Pay supplier fees by June 2027', 'ART engagement score of 80%'),          # f-ART
+        ('Maintain the garden by June 2027', 'AI use cases in production'),         # mAIntain
+        ('Pay the starters by June 2027', 'ART engagement score of 80%'),          # st-ART-ers
         ('Grow 20 plants in the lobby by 2027', 'Plant closure cost'),              # plants / plant
     ])
     def test_parts_of_words_are_not_matches(self, goal, kpi):
