@@ -95,10 +95,10 @@ def generate_mock_analysis_results(count: int = 5):
     return AlignmentAnalyzer(MOCK_FRAMEWORK, claude_client=BuiltInChecker()).analyze_batch(documents)
 
 
-def generate_mock_recommendations(results):
+def mock_coaching(results):
     """Suggestions for those analyses, keyed by document."""
     engine = GoalRecommendationEngine(claude_client=BuiltInAdviser())
-    return {r['documentId']: engine.generate_recommendations(MOCK_FRAMEWORK, r) for r in results}
+    return {r['documentId']: engine.generate_coaching(MOCK_FRAMEWORK, r) for r in results}
 
 
 class TestExcelExportEngine:
@@ -149,7 +149,7 @@ class TestExcelExportEngine:
                 "Executive Summary",
                 "Employee Details",
                 "Alignment Matrix",
-                "Recommendations",
+                "Coaching Questions",
                 "Gap Analysis",
                 "Goal Evidence"
             ]
@@ -178,8 +178,9 @@ class TestExcelExportEngine:
             # Check header row
             assert ws['A1'].value == "Employee Name"
             assert ws['E1'].value == "Alignment Score"
-            assert ws['J1'].value == "Tier"
-            assert ws['O1'].value == "Proposed Adjustment 1"
+            # No band for a person, and no goals written for them
+            headers = [c.value for c in ws[1]]
+            assert not {'Tier', 'Weighted Composite'} & set(headers) and not any('Proposed' in h for h in headers)
             assert ws['F1'].value == "Goal Quality Score"
             # Predicted scores were invented, so the column is gone
             assert not any('Projected' in str(c.value) for c in ws[1])
@@ -259,12 +260,12 @@ class TestExcelExportEngine:
             if os.path.exists(output_path):
                 os.unlink(output_path)
 
-    def test_recommendations_with_data(self):
-        """Test Recommendations sheet with recommendation data."""
+    def test_coaching_with_data(self):
+        """The coaching sheet has one row for each goal that needs a conversation."""
         from openpyxl import load_workbook
 
         results = generate_mock_analysis_results(3)
-        recommendations = generate_mock_recommendations(results)
+        recommendations = mock_coaching(results)
         engine = ExcelExportEngine(MOCK_FRAMEWORK, results, recommendations)
 
         with tempfile.NamedTemporaryFile(suffix='.xlsx', delete=False) as tmp:
@@ -273,14 +274,14 @@ class TestExcelExportEngine:
         try:
             engine.generate_workbook(output_path)
             wb = load_workbook(output_path)
-            ws = wb["Recommendations"]
+            ws = wb["Coaching Questions"]
 
             # Check headers
             assert ws['A1'].value == "Employee Name"
-            assert ws['D1'].value == "Original Goal"
-            assert ws['F1'].value.startswith("Suggested Wording")
+            assert ws['B1'].value == "Goal"
+            assert ws['E1'].value == "Questions To Settle"
 
-            expected = sum(len(r['recommendations']) for r in recommendations.values())
+            expected = sum(len(r['goals']) for r in recommendations.values())
             assert expected > 0
             assert ws.max_row == expected + 1
         finally:
@@ -392,7 +393,7 @@ class TestExportContent:
 
     def _workbook(self, results):
         from openpyxl import load_workbook
-        path = generate_excel_export(MOCK_FRAMEWORK, results, generate_mock_recommendations(results))
+        path = generate_excel_export(MOCK_FRAMEWORK, results, mock_coaching(results))
         try:
             return load_workbook(path)
         finally:
@@ -447,12 +448,12 @@ class TestExportContent:
         """An "&" or "<" in a name or goal used to be read as formatting."""
         results = generate_mock_analysis_results(2)
         results[1]['employeeContext']['employeeName'] = 'A & B <Ops>'
-        text = self._pdf_text(results, generate_mock_recommendations(results))
+        text = self._pdf_text(results, mock_coaching(results))
         assert 'A & B <Ops>' in text
 
     def test_pdf_has_no_predicted_scores(self):
         results = generate_mock_analysis_results(3)
-        text = self._pdf_text(results, generate_mock_recommendations(results)).lower()
+        text = self._pdf_text(results, mock_coaching(results)).lower()
         assert 'projected' not in text and 'impact' not in text
 
 
@@ -515,7 +516,7 @@ class TestPDFExportEngine:
     def test_with_recommendations(self):
         """Test PDF export with recommendations."""
         results = generate_mock_analysis_results(3)
-        recommendations = generate_mock_recommendations(results)
+        recommendations = mock_coaching(results)
         engine = PDFExportEngine(MOCK_FRAMEWORK, results, recommendations)
 
         with tempfile.NamedTemporaryFile(suffix='.pdf', delete=False) as tmp:
@@ -606,7 +607,7 @@ class TestExportIntegration:
     def test_full_export_workflow(self):
         """Test complete export workflow with both formats."""
         results = generate_mock_analysis_results(5)
-        recommendations = generate_mock_recommendations(results)
+        recommendations = mock_coaching(results)
 
         # Generate Excel
         excel_path = generate_excel_export(MOCK_FRAMEWORK, results, recommendations)

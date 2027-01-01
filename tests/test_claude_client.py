@@ -20,7 +20,6 @@ from fastapi.testclient import TestClient
 
 from analyzers import AlignmentAnalyzer, ClaudeClient, ClaudeError, StrategySynthesizer
 from analyzers.claude_client import MODELS, available_models
-from api import routes
 from main import app
 
 KEY = 'sk-ant-test'
@@ -244,14 +243,14 @@ class TestThroughTheApp:
     """The same, through the routes the screens use."""
 
     @pytest.fixture()
-    def client(self, server):
+    def client(self, server, workspace):
         with TestClient(app) as client:
             client.post('/api/reset')
-            routes.document_store['s'] = {
+            workspace.documents['s'] = {
                 'documentId': 's', 'documentType': 'strategy', 'fileName': 's',
                 'extractedText': 'Lost-time injury rate below 0.8. Grow revenue by 8%.'}
             for name in ('A', 'B'):
-                routes.document_store[name] = {
+                workspace.documents[name] = {
                     **goals_document('Cut injuries from 12 to 8 by 2027', name=name), 'documentId': name, 'documentType': 'goals'}
             yield client
             client.post('/api/reset')
@@ -267,7 +266,7 @@ class TestThroughTheApp:
         analyses = response.json()['analyses']
         assert [a['overallAlignmentScore'] for a in analyses] == [100, 100]
         assert {a['scoring']['model'] for a in analyses} == {model}
-        for path, reply in ((f"/api/recommendations/{analyses[0]['documentId']}", {'suggestions': []}),
+        for path, reply in ((f"/api/coaching/{analyses[0]['documentId']}", {'goals': []}),
                             ('/api/recommendations/portfolio', {
                                 'overallHealth': '', 'narrative': '', 'keyThemes': [], 'strategicGaps': [],
                                 'systemicRecommendations': [], 'priorityActions': []})):
@@ -275,14 +274,14 @@ class TestThroughTheApp:
             assert client.post(path, json=choice).status_code == 200
         assert {r['model'] for r in server.requests} == {model}
 
-    def test_failure_is_an_error_not_a_page_of_zeros(self, server, client):
+    def test_failure_is_an_error_not_a_page_of_zeros(self, server, client, workspace):
         """A rejected key used to come back as "success" with every score at zero."""
         server.reply = STRATEGY_REPLY
         client.post('/api/analyze/strategy', json={'api_key': KEY})
         response = client.post('/api/analyze/goals', json={'api_key': 'sk-ant-wrong'})
         assert response.status_code == 502
         assert 'rejected this API key' in response.json()['detail']
-        assert not routes.analysis_store
+        assert not workspace.analyses
 
 
 def test_line_of_sight_with_claude(server):

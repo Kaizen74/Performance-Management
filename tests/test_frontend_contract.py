@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT / 'backend'))
 
 from fastapi.testclient import TestClient
 
-from api.routes import router
 from exports.notes import KPI_LABELS, STEP_LABELS
 from main import app
 from scoring.benchmark import compare
@@ -28,7 +27,8 @@ SCREENS = {p.name: p.read_text(encoding='utf-8') for p in SRC.rglob('*.ts*')}
 
 def fields(name):
     """{field: is it always present?} for an interface in the screen code."""
-    body = TYPES[re.search(rf'export interface {name} \{{', TYPES).end():]
+    text = next(t for t in SCREENS.values() if f'export interface {name} {{' in t)
+    body = text[text.index(f'export interface {name} {{') + len(f'export interface {name} {{'):]
     found, depth = {}, 0
     for line in re.sub(r'/\*.*?\*/', '', body, flags=re.S).split('\n'):
         if depth == 0:
@@ -48,15 +48,26 @@ def replies():
         get = lambda path: client.get('/api' + path)
         post = lambda path, body: client.post('/api' + path, json=body).json()
         client.post('/api/reset')
+        client.post('/api/session', json={'username': 'tester', 'password': 'a long test password'})
         client.post('/api/upload/strategy', files={'file': ('s.xlsx', get('/templates/strategy?example=true').content)})
         upload = client.post('/api/upload/goals-table', files={'file': ('g.xlsx', get('/templates/goals?example=true').content)}).json()
         framework = post('/analyze/strategy', {'api_key': ''})
         goals = post('/analyze/goals', {'api_key': ''})
         person = next(a for a in goals['analyses'] if a['employeeContext']['employeeName'] == 'E001')
+        saved = post('/checks', {'name': 'Q1'})
+        ours = {'documentId': person['documentId'], 'goalId': 'G1'}
+        decision = client.put('/api/team/decision', json={**ours, 'choice': 'keep'}).json()['decision']
+        workspace_id = get('/session').json()['workspaces'][0]['id']
         yield {
-            'upload': upload, 'framework': framework, 'goals': goals, 'person': person,
-            'suggestions': post(f"/recommendations/{person['documentId']}", {'api_key': ''}),
+            'upload': upload, 'framework': framework, 'goals': goals, 'person': person, 'checks': saved, 'decision': decision,
+            'coaching': post(f"/coaching/{person['documentId']}", {'api_key': ''}),
             'models': get('/models').json()['models'],
+            'session': client.get('/api/session').json(),
+            'workspace': get(f'/workspace?workspace={workspace_id}').json(),
+            'teams': get('/teams').json()['teams'], 'team': get('/team?manager=E005').json(),
+            'card': get('/team/card?manager=E005').json(),
+            'movement': get(f"/movement?check={saved['checks'][0]['id']}").json(),
+            'wording': post('/team/wording', {**ours, 'text': 'Grow store sales by 9%'}),
         }
         client.post('/api/reset')
 
@@ -69,7 +80,14 @@ def test_every_field_the_screens_read_is_sent(replies):
         'StrategicFramework': [replies['framework']], 'StrategicObjective': objectives,
         'GoalAnalysis': replies['goals']['analyses'], 'CoherenceIndex': [person['coherenceIndex']],
         'AnalysedGoal': person['goals'], 'GoalLink': [l for g in person['goals'] for l in g['links']],
-        'RecommendationSet': [replies['suggestions']], 'GoalRecommendation': replies['suggestions']['recommendations'],
+        'CoachingSet': [replies['coaching']], 'CoachingGoal': replies['coaching']['goals'],
+        'Session': [replies['session']], 'WorkspaceState': [replies['workspace']], 'RunState': [replies['workspace']['run']],
+        'ProcessedDocument': replies['workspace']['strategyDocuments'] + replies['workspace']['goalDocuments'],
+        'TeamSummary': replies['teams'], 'Team': [replies['team']], 'GoalDecision': [replies['decision']],
+        'TeamGoal': [g for p in replies['team']['people'] for g in p['goals']],
+        'SavedCard': [replies['card']], 'TeamCard': [replies['card']['card']], 'WordingCheck': [replies['wording']],
+        'CheckList': [replies['checks']], 'SavedCheck': replies['checks']['checks'],
+        'Movement': [replies['movement']], 'MovedGoal': replies['movement']['goals'],
         'BenchmarkResult': [compare(rating, rating, rating)], 'ClaudeModel': replies['models'],
         'Cascade': [cascade], 'CascadeGoal': cascade['goals'], 'CascadeKpi': cascade['kpis'],
     }.items():
@@ -100,16 +118,30 @@ def test_screens_and_reports_use_the_same_words(constant, server):
     assert shown == server
 
 
+def test_movement_figures_match(replies):
+    block = SCREENS['RecheckPanel.tsx'].split('export interface Movement {')[1]
+    named = set(re.findall(r'^    (\w+):', block[block.index('summary: {'):block.index('goals: MovedGoal[]')], re.M))
+    assert named == set(replies['movement']['summary'])
+
+
 def test_every_address_the_screens_call_exists():
-    served = [(m, re.sub(r'\{\w+\}', '[^/]+', r.path)) for r in router.routes for m in r.methods]
+    # A part in braces can be anything, on either side
+    parts = lambda path: [None if '{' in part else part for part in path.split('/')]
+    alike = lambda a, b: len(a) == len(b) and all(x == y or None in (x, y) for x, y in zip(a, b))
+    served = [(m.upper(), parts(path[4:])) for path, methods in app.openapi()['paths'].items() for m in methods]
     calls = 0
     for name, text in SCREENS.items():
-        for match in re.finditer(r"(fetch\(|href=\{?)\s*[`'\"](/api)([^`'\"]*)[`'\"](?:,\s*\{\s*method: '(\w+)')?", text):
-            path = re.sub(r'\$\{[^}]+\}', 'x', match[3]).split('?')[0]
-            method = match[4] or 'GET'
+        if name == 'api.ts':
+            continue
+        assert 'fetch(' not in text, f'{name} should call the server through lib/api.ts, which names the workspace'
+        found = list(re.finditer(r"[`'\"](/[a-z][^`'\"\s]*)[`'\"]", text))
+        for match, following in zip(found, [*found[1:], None]):
+            path = match[1].split('?')[0]
+            rest = text[match.end():following.start() if following else None].split(';')[0]
+            method = (re.search(r"method: '(\w+)'", rest) or [None, 'GET'])[1]
             calls += 1
-            assert any(m == method and re.fullmatch(p, path) for m, p in served), f'{name} calls {method} {path}'
-    assert calls >= 15
+            assert any(m == method and alike(p, parts(path)) for m, p in served), f'{name} calls {method} {path}'
+    assert calls >= 30
 
 
 def test_every_screen_can_be_reached():
@@ -118,4 +150,4 @@ def test_every_screen_can_be_reached():
     for step in steps:
         assert f"currentStep === '{step}'" in app_code, f'{step} has no screen'
         assert re.search(rf"analysisSteps: \[[^\]]*'{step}'", app_code), f'{step} is missing from the progress bar'
-        assert step == 'apiConfig' or any(f"setCurrentStep('{step}')" in t for n, t in SCREENS.items() if n != 'App.tsx'), f'nothing leads to {step}'
+        assert step == 'apiConfig' or any(f"setCurrentStep('{step}')" in t or f"step: '{step}'" in t for n, t in SCREENS.items() if n != 'App.tsx'), f'nothing leads to {step}'

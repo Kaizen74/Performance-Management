@@ -86,6 +86,9 @@ backend/session/*.json
 *.ppt
 *.odp
 *.key
+*.db
+*.db-*
+/data/
 # The made-up files the tests use
 !/tests/fixtures/mock_employee_goals.docx
 !/tests/fixtures/mock_kpi_tracker.xlsx

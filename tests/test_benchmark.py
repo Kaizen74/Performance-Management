@@ -12,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 from fastapi.testclient import TestClient
 
 from analyzers import AlignmentAnalyzer
-from api import routes
 from main import app
 from scoring import BuiltInChecker, strategy_items
 from scoring.benchmark import build_rating_sheet, compare, kappa, read_rating_sheet, tool_ratings
@@ -119,17 +118,17 @@ class TestAgreement:
 
 
 class TestThroughTheApp:
-    def test_download_rate_upload(self, results):
+    def test_download_rate_upload(self, results, workspace):
         with TestClient(app) as client:
             client.post('/api/reset')
             assert client.get('/api/benchmark/sheet').status_code == 400
-            routes.framework_store['f'] = FRAMEWORK
-            routes.analysis_store.update({a['documentId']: a for a in results})
+            workspace.framework, workspace.analyses = FRAMEWORK, {a['documentId']: a for a in results}
             sheet = client.get('/api/benchmark/sheet')
             assert load_workbook(io.BytesIO(sheet.content)).sheetnames == ['Read first', 'Ratings', 'Strategy']
             files = {'rater_a': ('a.xlsx', rate(results, same)), 'rater_b': ('b.xlsx', rate(results, same))}
             response = client.post('/api/benchmark/compare', files=files)
             assert response.status_code == 200 and response.json()['status'] == 'ready'
+            assert client.get('/api/workspace').json()['benchmark']['status'] == 'ready'  # still there after a reload
             wrong = {'rater_a': ('a.xlsx', b'x'), 'rater_b': ('b.xlsx', b'x')}
             assert client.post('/api/benchmark/compare', files=wrong).status_code == 400
             client.post('/api/reset')

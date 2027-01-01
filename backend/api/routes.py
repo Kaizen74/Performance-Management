@@ -1,34 +1,39 @@
 """
-API routes.
+API routes for one workspace's strategy, goals and results.
 
-Routes that do slow work are plain functions rather than async ones. FastAPI
-runs those on a worker thread, so a long analysis does not freeze the server.
+Every route needs a signed-in person: `editor` also checks that they may edit
+the workspace they name, and hands over that workspace (see access.py).
+
+Routes are plain functions rather than async ones. FastAPI runs those on a
+worker thread, so one person's large file does not freeze the server for others.
 """
 
 import os
-import uuid
 import tempfile
-from typing import List, Optional
-from fastapi import APIRouter, File, UploadFile, HTTPException, Body
+from typing import Callable, Optional
+
+from fastapi import APIRouter, Body, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
 from processors import DocumentProcessor, GoalsTableProcessor
 from analyzers import (
-    AlignmentAnalyzer,
     BuiltInAdviser,
     BuiltInStrategyReader,
     ClaudeClient,
     ClaudeError,
     GoalRecommendationEngine,
-    StrategySynthesizer,
     available_models,
 )
 from scoring import BuiltInChecker, strategy_items
 from scoring.benchmark import build_rating_sheet, compare, read_rating_sheet, tool_ratings
 from exports import ExcelExportEngine, PDFExportEngine
 from exports.templates import build_template, goals_to_complete
+from review import same_as_saved, snapshot
+from store import Busy, Workspace
+from . import runs
+from .access import Access, active, editing, editor
 
 
 router = APIRouter()
@@ -63,12 +68,45 @@ def reader_for(api_key: str, built_in, model: Optional[str] = None):
     raise HTTPException(status_code=400, detail="An API key is required.")
 
 
+def send_file(write: Callable[[str], None], name: str) -> FileResponse:
+    """Write a temporary file, send it, and delete it once it has gone."""
+    suffix = os.path.splitext(name)[1]
+    with tempfile.NamedTemporaryFile(suffix=suffix, prefix='sgaa_', delete=False) as tmp:
+        path = tmp.name
+    try:
+        write(path)
+    except Exception:
+        _remove_file(path)
+        raise
+    return FileResponse(
+        path=path, filename=name, background=BackgroundTask(_remove_file, path),
+        media_type='application/pdf' if suffix == '.pdf'
+        else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    )
+
+
+def read_upload(file: UploadFile, kinds: tuple, read: Callable[[str], dict]) -> dict:
+    """Check the file type and hand a temporary copy to whatever reads it."""
+    extension = os.path.splitext(file.filename or '')[1].lower()
+    if extension not in kinds:
+        raise HTTPException(status_code=400, detail=f"Unsupported file type: {extension}. Use {', '.join(kinds)}.")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp:
+        tmp.write(file.file.read())
+        path = tmp.name
+    try:
+        return read(path)
+    finally:
+        _remove_file(path)
+
+
 def problem(e: Exception) -> HTTPException:
     """Turn any failure into a response with a message people can act on."""
     if isinstance(e, HTTPException):
         return e
     if isinstance(e, ClaudeError):
         return HTTPException(status_code=502, detail=str(e))
+    if isinstance(e, Busy):
+        return HTTPException(status_code=409, detail=str(e))
     if isinstance(e, ValueError):
         return HTTPException(status_code=400, detail=str(e))
     return HTTPException(status_code=500, detail=str(e))
@@ -77,37 +115,6 @@ def problem(e: Exception) -> HTTPException:
 class APIKeyRequest(BaseModel):
     apiKey: str
     model: Optional[str] = None
-
-
-class AnalyzeRequest(BaseModel):
-    apiKey: str
-    strategyDocumentIds: List[str]
-    goalDocumentIds: List[str]
-
-
-class DocumentResponse(BaseModel):
-    documentId: str
-    fileName: str
-    documentType: str
-    wordCount: int
-    pageCount: int
-
-
-# In-memory storage for demo (use database in production)
-document_store = {}
-framework_store = {}
-analysis_store = {}
-recommendation_store = {}
-portfolio_recommendations_store = {}
-cascade_store = {}
-
-
-def clear_results() -> None:
-    """Forget everything worked out from an earlier strategy or goals file."""
-    analysis_store.clear()
-    recommendation_store.clear()
-    portfolio_recommendations_store.clear()
-    cascade_store.clear()
 
 
 COLUMN_LABELS = {
@@ -125,7 +132,7 @@ def describe_columns(mapping: dict) -> dict:
     return {label: ', '.join(map(str, c)) if isinstance(c, list) else str(c) for label, c in used.items() if c}
 
 
-@router.post("/test-connection")
+@router.post("/test-connection", dependencies=[Depends(active)])
 def test_connection(request: APIKeyRequest):
     """Check an API key, or confirm that the built-in checker may be used."""
     if request.apiKey.strip():
@@ -135,508 +142,266 @@ def test_connection(request: APIKeyRequest):
     return {"connected": False, "reason": "key_required", "message": "This server needs an API key."}
 
 
-@router.get("/models")
+@router.get("/models", dependencies=[Depends(active)])
 def models():
     """The Claude models people can choose, and whether the built-in checker is allowed."""
     return {"models": available_models(), "builtInAllowed": ALLOW_BUILT_IN}
 
 
-@router.get("/templates/{kind}")
+@router.get("/templates/{kind}", dependencies=[Depends(active)])
 def template(kind: str, example: bool = False):
     """A blank workbook to fill in, or the same workbook filled in with a made-up company."""
     if kind not in ('strategy', 'goals'):
         raise HTTPException(status_code=404, detail="There is a strategy template and a goals template.")
-    with tempfile.NamedTemporaryFile(suffix='.xlsx', prefix='sgaa_template_', delete=False) as tmp:
-        path = tmp.name
-    build_template(kind, filled=example).save(path)
-    return FileResponse(
-        path=path, filename=f"{kind}_{'example' if example else 'template'}.xlsx",
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        background=BackgroundTask(_remove_file, path)
-    )
+    return send_file(build_template(kind, filled=example).save, f"{kind}_{'example' if example else 'template'}.xlsx")
 
 
 @router.post("/upload/goals-table")
-async def upload_goals_table(
-    file: UploadFile = File(...)
-):
-    """
-    Upload a CSV or Excel file containing employee goals from HR systems.
-    The file should contain columns for employee name, goals, and optionally
-    job title, department, and seniority level.
-    """
-    # Validate file extension
-    allowed_extensions = ['.csv', '.xlsx', '.xls']
-    file_ext = os.path.splitext(file.filename or '')[1].lower()
-    if file_ext not in allowed_extensions:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type: {file_ext}. Please upload CSV or Excel (.xlsx, .xls)"
-        )
-
+def upload_goals_table(file: UploadFile = File(...), access: Access = Depends(editing)):
+    """Upload a CSV or Excel file of goals. It replaces the previous one."""
+    ws = access.workspace
+    processor = GoalsTableProcessor()
     try:
-        # Save to temp file
-        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext) as tmp:
-            content = await file.read()
-            tmp.write(content)
-            tmp_path = tmp.name
-
-        # Process goals table
-        processor = GoalsTableProcessor()
-        processed_data = processor.process(tmp_path)
-
-        # Convert to goal documents
-        goal_documents = processor.to_goal_documents(processed_data)
-
-        # Clear previous goal documents before adding new ones
-        # This prevents accumulation across multiple uploads
-        old_goal_ids = [
-            doc_id for doc_id, doc in document_store.items()
-            if doc.get('documentType') == 'goals'
-        ]
-        for doc_id in old_goal_ids:
-            del document_store[doc_id]
-
-        clear_results()
-
-        # Store all employee goal documents
-        for doc in goal_documents:
-            document_store[doc['documentId']] = doc
-
-        # Clean up temp file (with retry for Windows file locking)
-        try:
-            os.unlink(tmp_path)
-        except PermissionError:
-            # On Windows, file may still be locked - schedule for cleanup later
-            import gc
-            gc.collect()  # Force garbage collection to release file handles
-            try:
-                os.unlink(tmp_path)
-            except PermissionError:
-                pass  # File will be cleaned up by OS temp cleanup
-
-        return {
-            "success": True,
-            "fileName": file.filename,
-            "employeeCount": processed_data['employeeCount'],
-            "totalGoals": sum(emp.get('goalCount', 0) for emp in processed_data['employees']),
-            "columnMapping": describe_columns(processed_data['columnMapping']),
-            "employees": [
-                {
-                    "documentId": doc['documentId'],
-                    "employeeName": doc['employeeMetadata'].get('employeeName'),
-                    "jobTitle": doc['employeeMetadata'].get('jobTitle'),
-                    "department": doc['employeeMetadata'].get('department'),
-                    "seniorityLevel": doc['employeeMetadata'].get('seniorityLevel'),
-                    "goalCount": doc['metadata'].get('goalCount', 0)
-                }
-                for doc in goal_documents
-            ]
-        }
-
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        ws.require_idle()
+        data = read_upload(file, ('.csv', '.xlsx', '.xls'), processor.process)
+        documents = processor.to_goal_documents(data)
+        with ws.lock:
+            ws.require_idle()
+            # What managers agreed must not vanish because nobody saved a check first
+            kept = bool(ws.decisions and ws.analyses and not same_as_saved(ws))
+            if kept:
+                ws.checks = [*ws.checks, snapshot(ws, 'Saved before a new goals file', access.username)]
+            ws.replace_documents('goals', documents)
+            ws.clear_results()
+            ws.partial, ws.decisions, ws.cards = {}, {}, {}
+            ws.save(*Workspace.EMPTY)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/upload/{document_type}")
-async def upload_document(
-    document_type: str,
-    file: UploadFile = File(...),
-    add: bool = False
-):
-    """
-    Upload and process a document. A strategy file replaces earlier ones
-    unless `add` is set, which the screen does for the second file onwards.
-    """
-    if document_type not in ['strategy', 'goals']:
-        raise HTTPException(status_code=400, detail="Invalid document type")
-
-    # Validate file extension
-    allowed_extensions = ['.pdf', '.docx', '.pptx', '.xlsx']
-    file_ext = os.path.splitext(file.filename or '')[1].lower()
-    if file_ext not in allowed_extensions:
-        raise HTTPException(status_code=400, detail=f"Unsupported file type: {file_ext}")
-
-    try:
-        # Clear previous documents of same type to prevent stale data
-        if document_type == 'strategy' and not add:
-            # Clear old strategy documents and framework
-            old_strategy_ids = [
-                doc_id for doc_id, doc in document_store.items()
-                if doc.get('documentType') == 'strategy'
-            ]
-            for doc_id in old_strategy_ids:
-                del document_store[doc_id]
-            # Clear old framework since we're uploading new strategy
-            framework_store.clear()
-
-        # Save to temp file
-        with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext) as tmp:
-            content = await file.read()
-            tmp.write(content)
-            tmp_path = tmp.name
-
-        try:
-            # Process document
-            processor = DocumentProcessor()
-            result = processor.extract(tmp_path, document_type=document_type)
-        finally:
-            # Clean up temp file even when extraction fails
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-
-        # Update filename
-        result['fileName'] = file.filename
-
-        # Store in memory
-        document_store[result['documentId']] = result
-
-        return {
-            "documentId": result['documentId'],
-            "fileName": result['fileName'],
-            "documentType": result['documentType'],
-            "wordCount": result['metadata']['wordCount'],
-            "pageCount": result['metadata'].get('pageCount', 1),
-            "sections": len(result['structuredSections']),
-        }
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/documents")
-async def list_documents():
-    """List all uploaded documents."""
+        raise problem(e)
     return {
-        "documents": [
+        "success": True,
+        "fileName": file.filename,
+        "previousSaved": kept,
+        "employeeCount": data['employeeCount'],
+        "totalGoals": sum(emp.get('goalCount', 0) for emp in data['employees']),
+        "columnMapping": describe_columns(data['columnMapping']),
+        "employees": [
             {
                 "documentId": doc['documentId'],
-                "fileName": doc['fileName'],
-                "documentType": doc['documentType'],
-                "wordCount": doc['metadata']['wordCount'],
-                "employeeName": doc.get('employeeMetadata', {}).get('employeeName'),
+                "goalCount": doc['metadata'].get('goalCount', 0),
+                **{key: doc['employeeMetadata'].get(key) for key in ('employeeName', 'jobTitle', 'department', 'seniorityLevel')},
             }
-            for doc in document_store.values()
-        ]
+            for doc in documents
+        ],
     }
 
 
-@router.get("/documents/{document_id}")
-async def get_document(document_id: str):
-    """Get document details."""
-    if document_id not in document_store:
-        raise HTTPException(status_code=404, detail="Document not found")
-    return document_store[document_id]
+@router.post("/upload/strategy")
+def upload_strategy(file: UploadFile = File(...), add: bool = False, ws: Workspace = Depends(editor)):
+    """Upload a strategy document. It replaces earlier ones unless `add` is set, which the screen does from the second file on."""
+    try:
+        ws.require_idle()
+        document = read_upload(
+            file, ('.pdf', '.docx', '.pptx', '.xlsx'),
+            lambda path: DocumentProcessor().extract(path, document_type='strategy'))
+        document['fileName'] = file.filename
+        with ws.lock:
+            ws.require_idle()
+            ws.replace_documents('strategy', [*(ws.documents_of('strategy') if add else []), document])
+            ws.partial = {}
+            ws.save('documents', 'partial')
+    except Exception as e:
+        raise problem(e)
+    return {
+        "documentId": document['documentId'],
+        "fileName": document['fileName'],
+        "documentType": 'strategy',
+        "wordCount": document['metadata']['wordCount'],
+        "pageCount": document['metadata'].get('pageCount', 1),
+        "sections": len(document['structuredSections']),
+    }
 
 
 @router.delete("/documents/{document_id}")
-async def delete_document(document_id: str):
-    """Delete a document."""
-    if document_id not in document_store:
+def delete_document(document_id: str, ws: Workspace = Depends(editor)):
+    """Remove an uploaded document."""
+    try:
+        ws.require_idle()
+    except Busy as e:
+        raise problem(e)
+    if document_id not in ws.documents:
         raise HTTPException(status_code=404, detail="Document not found")
-    del document_store[document_id]
+    ws.documents = {k: d for k, d in ws.documents.items() if k != document_id}
+    ws.partial = {}
+    ws.save('documents', 'partial')
     return {"deleted": True}
 
 
-@router.post("/analyze/strategy")
-def analyze_strategy(api_key: str = Body(...), model: Optional[str] = Body(None)):
-    """Read the strategy documents into a framework."""
-    strategy_docs = [d for d in document_store.values() if d['documentType'] == 'strategy']
-    if not strategy_docs:
-        raise HTTPException(status_code=400, detail="No strategy documents uploaded")
-
+@router.post("/analyze")
+def start_analysis(api_key: str = Body(...), model: Optional[str] = Body(None), access: Access = Depends(editing)):
+    """Read the strategy and check everyone's goals in the background. Picks up an unfinished run if there is one."""
+    ws = access.workspace
     try:
-        # Clear old framework data to prevent stale results
-        framework_store.clear()
-        clear_results()
-        synthesizer = StrategySynthesizer(claude_client=reader_for(api_key, BuiltInStrategyReader, model))
-        framework = synthesizer.analyze(strategy_docs)
-        framework_store[framework['metadata']['frameworkId']] = framework
-        return framework
+        runs.start(ws, reader_for(api_key, BuiltInStrategyReader, model), reader_for(api_key, BuiltInChecker, model), access.username)
+    except Exception as e:
+        raise problem(e)
+    return runs.describe(ws)
+
+
+@router.get("/analyze")
+def analysis_progress(ws: Workspace = Depends(editor)):
+    """How far the background run has got."""
+    return runs.describe(ws)
+
+
+@router.delete("/analyze")
+def stop_analysis(ws: Workspace = Depends(editor)):
+    """Stop the background run. Anyone already read is kept."""
+    if ws.job:
+        ws.job.stop()
+    return runs.describe(ws)
+
+
+@router.post("/analyze/strategy")
+def analyze_strategy(api_key: str = Body(...), model: Optional[str] = Body(None), ws: Workspace = Depends(editor)):
+    """Read the strategy documents and wait for the framework."""
+    try:
+        ws.require_idle()
+        runs.check_ready(ws)
+        return runs.read_strategy(ws, reader_for(api_key, BuiltInStrategyReader, model))
     except Exception as e:
         raise problem(e)
 
 
 @router.post("/analyze/goals")
-def analyze_goals(
-    api_key: str = Body(...),
-    framework_id: Optional[str] = Body(None),
-    model: Optional[str] = Body(None)
-):
-    """Analyse every uploaded goal document against the framework."""
-    goal_docs = [d for d in document_store.values() if d['documentType'] == 'goals']
-    if not goal_docs:
-        raise HTTPException(status_code=400, detail="No goal documents uploaded")
-    framework = framework_store.get(framework_id) or next(iter(framework_store.values()), None)
-    if not framework:
-        raise HTTPException(status_code=400, detail="No strategic framework available")
-    if not strategy_items(framework):
-        raise HTTPException(
-            status_code=400,
-            detail="No KPIs or priorities were found in the strategy, so there is nothing to compare goals with. "
-                   "Upload a document that lists them, or a scorecard table."
-        )
-
+def analyze_goals(api_key: str = Body(...), model: Optional[str] = Body(None), ws: Workspace = Depends(editor)):
+    """Check everyone's goals against the framework and wait for the results."""
     try:
-        analyzer = AlignmentAnalyzer(framework, claude_client=reader_for(api_key, BuiltInChecker, model))
-        analyses = analyzer.analyze_batch(goal_docs)
-        # If every document failed for the same reason (a rejected key, say), report that
-        errors = {a.get('error') for a in analyses}
-        if len(errors) == 1 and None not in errors:
-            raise HTTPException(status_code=502, detail=errors.pop())
-
-        # A new run replaces the last one, so nobody is counted twice
-        clear_results()
-        for analysis in analyses:
-            if 'error' not in analysis:
-                analysis_store[analysis['documentId']] = analysis
-        cascade_store['latest'] = analyzer.get_cascade(analyses)
-        return {
-            "analyses": analyses,
-            "summary": analyzer.get_portfolio_summary(analyses),
-            "gapAnalysis": analyzer.get_gap_analysis(analyses),
-            "cascade": cascade_store['latest'],
-        }
+        ws.require_idle()
+        runs.check_ready(ws, need_framework=True)
+        return runs.read_goals(ws, reader_for(api_key, BuiltInChecker, model))
     except Exception as e:
         raise problem(e)
 
 
-def current_framework() -> dict:
-    if not framework_store:
-        raise HTTPException(status_code=400, detail="No strategic framework available")
-    return next(iter(framework_store.values()))
+@router.get("/workspace")
+def open_workspace(ws: Workspace = Depends(editor)):
+    """Everything the screens need to carry on where someone left off."""
+    return {
+        "strategyDocuments": [
+            {"documentId": d['documentId'], "fileName": d['fileName'], "documentType": 'strategy',
+             "metadata": {"pageCount": d['metadata'].get('pageCount', 1), "wordCount": d['metadata']['wordCount']}}
+            for d in ws.documents_of('strategy')
+        ],
+        "goalDocuments": [{"documentId": d['documentId'], "fileName": d['fileName'], "documentType": 'goals'}
+                          for d in ws.documents_of('goals')],
+        "framework": ws.framework or None,
+        "analyses": [*ws.analyses.values(), *ws.failures],
+        "cascade": ws.cascade or None,
+        "coaching": ws.coaching,
+        "benchmark": ws.benchmark or None,
+        "run": runs.describe(ws),
+    }
 
 
-# IMPORTANT: Portfolio routes must come BEFORE the {document_id} route
-# to prevent FastAPI from matching "portfolio" as a document_id
+def analysed(ws: Workspace, message: str = "Run a goal analysis first.") -> list:
+    """Everyone's results, or an error if there are none."""
+    if not ws.analyses or not ws.framework:
+        raise HTTPException(status_code=400, detail=message)
+    return list(ws.analyses.values())
+
+
 @router.post("/recommendations/portfolio")
-def generate_portfolio_recommendations(api_key: str = Body(...), model: Optional[str] = Body(None)):
+def generate_portfolio_recommendations(
+    api_key: str = Body(...), model: Optional[str] = Body(None), ws: Workspace = Depends(editor)
+):
     """Summarise what the whole group's goals cover and miss."""
-    if not analysis_store:
-        raise HTTPException(status_code=400, detail="No goal analyses available. Run goal analysis first.")
+    analyses = analysed(ws)
     try:
         engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser, model))
-        recommendations = engine.generate_portfolio_recommendations(current_framework(), list(analysis_store.values()))
-        portfolio_recommendations_store['latest'] = recommendations
-        return recommendations
+        ws.portfolio = engine.generate_portfolio_recommendations(ws.framework, analyses)
+        ws.save('portfolio')
+        return ws.portfolio
     except Exception as e:
         raise problem(e)
 
 
-@router.get("/recommendations/portfolio")
-async def get_portfolio_recommendations():
-    """Get the latest portfolio recommendations."""
-    if 'latest' not in portfolio_recommendations_store:
-        raise HTTPException(status_code=404, detail="No portfolio recommendations generated yet")
-    return portfolio_recommendations_store['latest']
-
-
-@router.post("/recommendations/{document_id}")
-def generate_recommendations(document_id: str, api_key: str = Body(...), model: Optional[str] = Body(None)):
-    """Suggest how to improve one person's goals."""
-    if document_id not in analysis_store:
+@router.post("/coaching/{document_id}")
+def coach(document_id: str, api_key: str = Body(...), model: Optional[str] = Body(None), ws: Workspace = Depends(editor)):
+    """Questions to help one person improve their own goals."""
+    if document_id not in ws.analyses:
         raise HTTPException(status_code=404, detail="Analysis not found for document")
     try:
         engine = GoalRecommendationEngine(claude_client=reader_for(api_key, BuiltInAdviser, model))
-        recommendations = engine.generate_recommendations(current_framework(), analysis_store[document_id])
-        recommendation_store[document_id] = recommendations
-        return recommendations
+        result = engine.generate_coaching(ws.framework, ws.analyses[document_id])
+        with ws.lock:
+            ws.coaching = {**ws.coaching, document_id: result}
+            ws.save('coaching')
+        return result
     except Exception as e:
         raise problem(e)
 
 
 @router.get("/cascade")
-def get_cascade():
+def get_cascade(ws: Workspace = Depends(editor)):
     """How goals connect to each other and up to the strategy."""
-    if 'latest' not in cascade_store:
+    if not ws.cascade:
         raise HTTPException(status_code=404, detail="Run a goal analysis first.")
-    return cascade_store['latest']
+    return ws.cascade
 
 
 @router.get("/cascade/workbook")
-def cascade_workbook():
+def cascade_workbook(ws: Workspace = Depends(editor)):
     """The analysed goals in the template, with IDs and likely links filled in, ready to complete and upload."""
-    if 'latest' not in cascade_store:
-        raise HTTPException(status_code=400, detail="Run a goal analysis first. The file is made from those goals.")
-    with tempfile.NamedTemporaryFile(suffix='.xlsx', prefix='sgaa_goals_', delete=False) as tmp:
-        path = tmp.name
-    goals_to_complete(list(analysis_store.values()), cascade_store['latest']).save(path)
-    return FileResponse(
-        path=path, filename="goals_to_complete.xlsx",
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        background=BackgroundTask(_remove_file, path)
-    )
+    analyses = analysed(ws, "Run a goal analysis first. The file is made from those goals.")
+    return send_file(goals_to_complete(analyses, ws.cascade).save, 'goals_to_complete.xlsx')
 
 
 @router.get("/benchmark/sheet")
-def benchmark_sheet():
+def benchmark_sheet(ws: Workspace = Depends(editor)):
     """A blank rating sheet for an HR partner, without names or the app's answers."""
-    if not tool_ratings(list(analysis_store.values())):
+    analyses = list(ws.analyses.values())
+    if not tool_ratings(analyses):
         raise HTTPException(status_code=400, detail="Run a goal analysis first. The sheet is made from those goals.")
-    with tempfile.NamedTemporaryFile(suffix='.xlsx', prefix='sgaa_rating_', delete=False) as tmp:
-        path = tmp.name
-    build_rating_sheet(strategy_items(current_framework()), list(analysis_store.values())).save(path)
-    return FileResponse(
-        path=path, filename="goal_rating_sheet.xlsx",
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        background=BackgroundTask(_remove_file, path)
-    )
+    return send_file(build_rating_sheet(strategy_items(ws.framework), analyses).save, 'goal_rating_sheet.xlsx')
 
 
 @router.post("/benchmark/compare")
-def benchmark_compare(rater_a: UploadFile = File(...), rater_b: UploadFile = File(...)):
+def benchmark_compare(rater_a: UploadFile = File(...), rater_b: UploadFile = File(...), ws: Workspace = Depends(editor)):
     """Compare two finished rating sheets with each other and with the app."""
     try:
-        return compare(
+        ws.benchmark = compare(
             read_rating_sheet(rater_a.file), read_rating_sheet(rater_b.file),
-            tool_ratings(list(analysis_store.values()))
+            tool_ratings(list(ws.analyses.values()))
         )
+        ws.save('benchmark')
+        return ws.benchmark
     except Exception as e:
         raise problem(e)
 
 
-@router.get("/framework")
-async def get_framework():
-    """Get the current strategic framework."""
-    if not framework_store:
-        raise HTTPException(status_code=404, detail="No framework available")
-    return list(framework_store.values())[0]
-
-
-@router.get("/analyses")
-async def list_analyses():
-    """List all goal analyses."""
-    return {"analyses": list(analysis_store.values())}
-
-
-@router.get("/analyses/{document_id}")
-async def get_analysis(document_id: str):
-    """Get analysis for a specific document."""
-    if document_id not in analysis_store:
-        raise HTTPException(status_code=404, detail="Analysis not found")
-    return analysis_store[document_id]
-
-
 @router.post("/reset")
-async def reset_all():
-    """Reset all stored data."""
-    document_store.clear()
-    framework_store.clear()
-    clear_results()
+def reset_all(ws: Workspace = Depends(editor)):
+    """Empty this workspace, saved checks included."""
+    try:
+        ws.require_idle()
+    except Busy as e:
+        raise problem(e)
+    ws.clear()
+    ws.save(*Workspace.EMPTY)
     return {"reset": True}
 
 
-class ExportRequest(BaseModel):
-    """Request body for export endpoints."""
-    framework: Optional[dict] = None
-    analyses: Optional[List[dict]] = None
-    recommendations: Optional[dict] = None
-    cascade: Optional[dict] = None
-
-
 @router.post("/export/excel")
-def export_excel(request: Optional[ExportRequest] = None):
-    """Export all analyses to Excel workbook."""
-    # Use request body data if provided, otherwise fall back to stores
-    if request and request.framework and request.analyses:
-        framework = request.framework
-        analyses = request.analyses
-        recs = request.recommendations or {}
-        cascade = request.cascade
-    else:
-        # Fall back to stored data
-        if not framework_store:
-            raise HTTPException(status_code=400, detail="No strategic framework available. Please provide data in request body or complete analysis first.")
-        if not analysis_store:
-            raise HTTPException(status_code=400, detail="No analyses available to export. Please provide data in request body or complete analysis first.")
-        framework = list(framework_store.values())[0]
-        analyses = list(analysis_store.values())
-        recs = recommendation_store
-        cascade = cascade_store.get('latest')
-
-    try:
-        # Create temp file for export
-        with tempfile.NamedTemporaryFile(
-            suffix='.xlsx',
-            prefix='sgaa_export_',
-            delete=False
-        ) as tmp:
-            output_path = tmp.name
-
-        # Generate Excel workbook
-        engine = ExcelExportEngine(framework, analyses, recs, cascade)
-        engine.generate_workbook(output_path)
-
-        return FileResponse(
-            path=output_path,
-            filename="strategic_goal_alignment_analysis.xlsx",
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            background=BackgroundTask(_remove_file, output_path)  # Delete after response is sent
-        )
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+def export_excel(ws: Workspace = Depends(editor)):
+    """Everyone's results as an Excel workbook."""
+    analyses = analysed(ws)
+    engine = ExcelExportEngine(ws.framework, analyses, ws.coaching, ws.cascade)
+    return send_file(engine.generate_workbook, 'strategic_goal_alignment_analysis.xlsx')
 
 
 @router.post("/export/pdf")
-def export_pdf(request: Optional[ExportRequest] = None):
-    """Export analysis summary to PDF report."""
-    # Use request body data if provided, otherwise fall back to stores
-    if request and request.framework and request.analyses:
-        framework = request.framework
-        analyses = request.analyses
-        recs = request.recommendations or {}
-        cascade = request.cascade
-    else:
-        # Fall back to stored data
-        if not framework_store:
-            raise HTTPException(status_code=400, detail="No strategic framework available. Please provide data in request body or complete analysis first.")
-        if not analysis_store:
-            raise HTTPException(status_code=400, detail="No analyses available to export. Please provide data in request body or complete analysis first.")
-        framework = list(framework_store.values())[0]
-        analyses = list(analysis_store.values())
-        recs = recommendation_store
-        cascade = cascade_store.get('latest')
-
-    try:
-        # Create temp file for export
-        with tempfile.NamedTemporaryFile(
-            suffix='.pdf',
-            prefix='sgaa_report_',
-            delete=False
-        ) as tmp:
-            output_path = tmp.name
-
-        # Generate PDF report
-        engine = PDFExportEngine(framework, analyses, recs, cascade)
-        engine.generate_report(output_path)
-
-        return FileResponse(
-            path=output_path,
-            filename="strategic_goal_alignment_report.pdf",
-            media_type="application/pdf",
-            background=BackgroundTask(_remove_file, output_path)  # Delete after response is sent
-        )
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/export/status")
-async def export_status():
-    """Get current export status and availability."""
-    has_framework = len(framework_store) > 0
-    has_analyses = len(analysis_store) > 0
-    has_recommendations = len(recommendation_store) > 0
-
-    return {
-        "canExport": has_framework and has_analyses,
-        "frameworkAvailable": has_framework,
-        "analysesCount": len(analysis_store),
-        "recommendationsCount": len(recommendation_store),
-        "message": "Ready to export" if (has_framework and has_analyses) else "Complete analysis before exporting"
-    }
+def export_pdf(ws: Workspace = Depends(editor)):
+    """A summary of the results as a PDF report."""
+    analyses = analysed(ws)
+    engine = PDFExportEngine(ws.framework, analyses, ws.coaching, ws.cascade)
+    return send_file(engine.generate_report, 'strategic_goal_alignment_report.pdf')

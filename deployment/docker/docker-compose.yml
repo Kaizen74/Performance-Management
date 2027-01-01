@@ -5,12 +5,17 @@ services:
       dockerfile: deployment/docker/Dockerfile.backend
     container_name: sgaa-backend
     ports:
-      # Reachable from this machine only: the API has no login yet
+      # Reachable from this machine only. People use the address below instead.
       - "127.0.0.1:8000:8000"
     # Optional settings, explained in .env.example. Needs Docker Compose 2.24 or later.
     env_file:
       - path: ../../.env
         required: false
+    environment:
+      SGAA_DATA: /app/data
+    volumes:
+      # Accounts, goals and results. "docker compose down" keeps it; "down -v" deletes it.
+      - sgaa-data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"]
       interval: 10s
@@ -27,8 +32,8 @@ services:
       dockerfile: deployment/docker/Dockerfile.frontend
     container_name: sgaa-frontend
     ports:
-      # Reachable from this machine only, because there is no login yet.
-      # "80:80" would open it, and the last uploaded goals, to the whole network.
+      # Reachable from this machine only. Before opening it to others, put HTTPS in
+      # front: without it, passwords and goals cross the network unprotected.
       - "127.0.0.1:80:80"
     depends_on:
       backend:
@@ -42,6 +47,9 @@ services:
     restart: unless-stopped
     networks:
       - sgaa-network
+
+volumes:
+  sgaa-data:
 
 networks:
   sgaa-network:

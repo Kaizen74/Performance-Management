@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 
 from scoring.rubric import PERSPECTIVE_NAMES
 
-from .notes import ADVISORY, KPI_LABELS, SIGHT_LABELS, STEP_LABELS, how_scored
+from .notes import ADVISORY, KPI_LABELS, SIGHT_LABELS, STEP_LABELS, how_scored, link_counts
 from openpyxl.chart import RadarChart, Reference, BarChart
 
 
@@ -30,7 +30,7 @@ class ExcelExportEngine:
         'low': 'E11D48',       # Rose - Low (<50)
         'header': '2F5496',    # Dark blue header
         'header_alt': '4472C4',  # Alt blue header
-        'success': '548235',   # Green for recommendations
+        'success': '548235',   # Green headings
         'background': 'C6EFCE',  # Light green
         'warning': 'FFEB9C',   # Light yellow
         'danger': 'FFC7CE',    # Light red
@@ -41,7 +41,7 @@ class ExcelExportEngine:
         self,
         strategic_framework: Dict[str, Any],
         analysis_results: List[Dict[str, Any]],
-        recommendations: Optional[Dict[str, Dict[str, Any]]] = None,
+        coaching: Optional[Dict[str, Dict[str, Any]]] = None,
         cascade: Optional[Dict[str, Any]] = None
     ):
         """
@@ -50,12 +50,12 @@ class ExcelExportEngine:
         Args:
             strategic_framework: Strategic framework from StrategySynthesizer
             analysis_results: List of document analysis results from AlignmentAnalyzer
-            recommendations: Optional dict mapping documentId to recommendations
+            coaching: questions for each person, by document ID
             cascade: Optional line of sight from build_cascade
         """
         self.framework = strategic_framework
         self.results = analysis_results
-        self.recommendations = recommendations or {}
+        self.coaching = coaching or {}
         self.cascade = cascade
         self.wb = Workbook()
         self._thin_border = Border(
@@ -78,7 +78,7 @@ class ExcelExportEngine:
         self._create_executive_summary_sheet()
         self._create_employee_details_sheet()
         self._create_alignment_matrix_sheet()
-        self._create_recommendations_sheet()
+        self._create_coaching_sheet()
         self._create_gap_analysis_sheet()
         self._create_evidence_sheet()
         if self.cascade:
@@ -148,7 +148,7 @@ class ExcelExportEngine:
         ws.merge_cells('A10:F10')
 
         # Headers for seniority breakdown
-        headers = ['Seniority', 'Count', 'Avg Alignment', 'Avg Goal Quality', 'Avg Coherence', 'Avg Composite']
+        headers = ['Seniority', 'Count', 'Avg Alignment', 'Avg Goal Quality', 'Avg Coherence']
         header_fill = PatternFill('solid', fgColor=self.COLORS['header'])
         header_font = Font(bold=True, color=self.COLORS['white'])
 
@@ -167,28 +167,19 @@ class ExcelExportEngine:
             ws.cell(row=row_idx, column=3, value=stats['avg_alignment']).border = self._thin_border
             ws.cell(row=row_idx, column=4, value=stats['avg_quality']).border = self._thin_border
             ws.cell(row=row_idx, column=5, value=stats['avg_coherence']).border = self._thin_border
-            ws.cell(row=row_idx, column=6, value=stats['avg_composite']).border = self._thin_border
 
-        # Tier Distribution
-        tier_row = 17
-        ws[f'A{tier_row}'] = "Tier Distribution"
-        ws[f'A{tier_row}'].font = Font(bold=True, size=12)
-
-        tier_headers = ['Tier', 'Count', 'Percentage']
-        for col, header in enumerate(tier_headers, 1):
-            cell = ws.cell(row=tier_row + 1, column=col, value=header)
-            cell.font = header_font
-            cell.fill = header_fill
-            cell.border = self._thin_border
-
-        tier_dist = self._calculate_tier_distribution()
-        tier_colors = {'High': 'high', 'Moderate': 'moderate', 'Low': 'low'}
-        for row_idx, (tier, data) in enumerate(tier_dist.items(), tier_row + 2):
-            tier_cell = ws.cell(row=row_idx, column=1, value=tier)
-            tier_cell.fill = PatternFill('solid', fgColor=self.COLORS[tier_colors[tier]])
-            tier_cell.border = self._thin_border
-            ws.cell(row=row_idx, column=2, value=data['count']).border = self._thin_border
-            ws.cell(row=row_idx, column=3, value=f"{data['percentage']:.1f}%").border = self._thin_border
+        # Goals by how they link to the strategy
+        link_row = 17
+        ws[f'A{link_row}'] = "Goals by Link to the Strategy"
+        ws[f'A{link_row}'].font = Font(bold=True, size=12)
+        for col, header in enumerate(['Link', 'Goals', 'Share'], 1):
+            cell = ws.cell(row=link_row + 1, column=col, value=header)
+            cell.font, cell.fill, cell.border = header_font, header_fill, self._thin_border
+        counts = link_counts(self.results)
+        for row_idx, (label, count) in enumerate(counts.items(), link_row + 2):
+            share = f'{100 * count / max(sum(counts.values()), 1):.0f}%'
+            for col, value in enumerate([label, count, share], 1):
+                ws.cell(row=row_idx, column=col, value=value).border = self._thin_border
 
         # Strategic Coverage Overview
         cov_row = 23
@@ -240,17 +231,10 @@ class ExcelExportEngine:
             'Goal Quality Score',      # F
             'Coherence Score',         # G
             'Goals With No Link Found',# H
-            'Weighted Composite',      # I
-            'Tier',                    # J
-            'Original Goals',          # K
-            'Goal Count',              # L
-            'Strategic Coverage %',    # M
-            'What To Fix',             # N
-            'Proposed Adjustment 1',   # O
-            'Proposed Adjustment 2',   # P
-            'Proposed Adjustment 3',   # Q
-            'Proposed Adjustment 4',   # R
-            'Proposed Adjustment 5'    # S
+            'Goals',                   # I
+            'Goal Count',              # J
+            'Strategic Coverage %',    # K
+            'What To Settle',          # L
         ]
 
         # Write headers with formatting
@@ -293,50 +277,26 @@ class ExcelExportEngine:
             ws.cell(row=row_idx, column=7, value=coherence)
             ws.cell(row=row_idx, column=8, value=unlinked)
 
-            # Weighted composite score
-            composite = (alignment * 0.6) + (quality * 0.4)
-            ws.cell(row=row_idx, column=9, value=round(composite, 1))
-
-            # Tier formula based on composite score
-            ws.cell(row=row_idx, column=10,
-                    value=f'=IF(I{row_idx}>=80,"High",IF(I{row_idx}>=50,"Moderate","Low"))')
-
             # Original goals (concatenated)
             original_goals = "; ".join([g.get('goalText', '')[:100] for g in result.get('goals', [])])
-            ws.cell(row=row_idx, column=11, value=original_goals[:500])
+            ws.cell(row=row_idx, column=9, value=original_goals[:500])
 
-            ws.cell(row=row_idx, column=12, value=len(result.get('goals', [])))
+            ws.cell(row=row_idx, column=10, value=len(result.get('goals', [])))
 
             # Strategic coverage calculation
             coverage = result.get('strategicCoverage', {})
             total_covered = sum([p.get('covered', 0) for p in coverage.values()])
             total_possible = sum([p.get('total', 1) for p in coverage.values()])
             coverage_pct = (total_covered / total_possible * 100) if total_possible > 0 else 0
-            ws.cell(row=row_idx, column=13, value=f"{coverage_pct:.1f}%")
+            ws.cell(row=row_idx, column=11, value=f"{coverage_pct:.1f}%")
 
-            # Primary gaps from recommendations
+            # First things to settle
             recs = result.get('recommendations', [])
             gaps = "; ".join(recs[:2]) if recs else "No gaps identified"
-            ws.cell(row=row_idx, column=14, value=gaps[:300])
-
-            # Get recommendations for this document
-            doc_id = result.get('documentId', '')
-            doc_recs = self.recommendations.get(doc_id, {}).get('recommendations', [])
-
-            # Proposed adjustments
-            for i in range(5):
-                if i < len(doc_recs):
-                    rec = doc_recs[i]
-                    goal_obj = rec.get('suggestedWording', '')
-                    ws.cell(row=row_idx, column=15+i, value=goal_obj[:200])
-                else:
-                    ws.cell(row=row_idx, column=15+i, value='')
-
-        # Apply score color formatting
-        self._apply_score_formatting(ws, len(self.results))
+            ws.cell(row=row_idx, column=12, value=gaps[:300])
 
         # Auto-fit column widths
-        column_widths = [20, 25, 18, 15, 12, 12, 12, 15, 15, 10, 50, 10, 15, 40, 40, 40, 40, 40, 40]
+        column_widths = [20, 25, 18, 15, 12, 12, 12, 15, 50, 10, 15, 40]
         for col, width in enumerate(column_widths, 1):
             ws.column_dimensions[get_column_letter(col)].width = width
 
@@ -407,69 +367,18 @@ class ExcelExportEngine:
         for col in range(3, len(self.results) + 3):
             ws.column_dimensions[get_column_letter(col)].width = 12
 
-    def _create_recommendations_sheet(self):
-        """Create recommendations summary sheet."""
-        ws = self.wb.create_sheet("Recommendations")
-
-        headers = [
-            'Employee Name',
-            'Current Score',
-            'Recommendation #',
-            'Original Goal',
-            'What To Fix',
-            'Suggested Wording (fill in the blanks together)',
-            'KPI or Priority',
-            'Questions To Settle'
+    def _create_coaching_sheet(self):
+        """Questions for each conversation. The app never writes the goal."""
+        names = {r.get('documentId'): (r.get('employeeContext') or {}).get('employeeName') or r.get('fileName', 'Unknown')
+                 for r in self.results if 'error' not in r}
+        rows = [
+            [names[key], goal['goalText'], ' '.join(goal['strengths']), ' '.join(goal['gaps']),
+             '\n'.join(goal['questions']), ', '.join(link['itemId'] for link in goal['links'])]
+            for key, set_ in self.coaching.items() if key in names for goal in set_['goals']
         ]
-
-        header_fill = PatternFill('solid', fgColor=self.COLORS['success'])
-        header_font = Font(bold=True, color=self.COLORS['white'])
-
-        for col, header in enumerate(headers, 1):
-            cell = ws.cell(row=1, column=col, value=header)
-            cell.font = header_font
-            cell.fill = header_fill
-            cell.border = self._thin_border
-
-        ws.freeze_panes = 'A2'
-
-        row_idx = 2
-        for result in self.results:
-            if 'error' in result:
-                continue
-
-            doc_id = result.get('documentId', '')
-            doc_recs = self.recommendations.get(doc_id, {}).get('recommendations', [])
-            metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
-            employee_name = metadata.get('employeeName', result.get('fileName', 'Unknown'))
-            current_score = result.get('overallAlignmentScore', 0)
-
-            if not doc_recs:
-                # Add row indicating no recommendations
-                ws.cell(row=row_idx, column=1, value=employee_name)
-                ws.cell(row=row_idx, column=2, value=current_score)
-                ws.cell(row=row_idx, column=3, value="N/A")
-                ws.cell(row=row_idx, column=4, value="No recommendations generated")
-                row_idx += 1
-                continue
-
-            for i, rec in enumerate(doc_recs, 1):
-                ws.cell(row=row_idx, column=1, value=employee_name)
-                ws.cell(row=row_idx, column=2, value=current_score)
-                ws.cell(row=row_idx, column=3, value=i)
-
-                ws.cell(row=row_idx, column=4, value=rec.get('originalGoal', ''))
-                ws.cell(row=row_idx, column=5, value=' '.join(rec.get('gaps', [])))
-                ws.cell(row=row_idx, column=6, value=rec.get('suggestedWording', ''))
-                ws.cell(row=row_idx, column=7, value=', '.join(l['itemId'] for l in rec.get('links', [])))
-                ws.cell(row=row_idx, column=8, value=' '.join(rec.get('questions', [])))
-
-                row_idx += 1
-
-        # Set column widths
-        column_widths = [20, 12, 15, 50, 40, 60, 16, 60]
-        for col, width in enumerate(column_widths, 1):
-            ws.column_dimensions[get_column_letter(col)].width = width
+        self._table_sheet('Coaching Questions', [
+            ('Employee Name', 20), ('Goal', 50), ('Already Good', 40), ('What Is Missing', 40),
+            ('Questions To Settle', 60), ('KPI or Priority', 16)], rows)
 
     def _create_gap_analysis_sheet(self):
         """Create gap analysis sheet."""
@@ -644,22 +553,6 @@ class ExcelExportEngine:
                 'Confirmed by both' if p['status'] == 'confirmed' else f"Not confirmed: {p['to']} has not listed {p['from']}",
             ] for p in self.cascade['partnerships']])
 
-    def _apply_score_formatting(self, ws, num_rows: int):
-        """Apply conditional formatting to score columns."""
-        # Score columns: E (Alignment), F (Goal quality), G (Coherence), I (Composite)
-        score_columns = ['E', 'F', 'G', 'I']
-
-        for row in range(2, num_rows + 2):
-            for col in score_columns:
-                cell = ws[f'{col}{row}']
-                if cell.value and isinstance(cell.value, (int, float)):
-                    if cell.value >= 80:
-                        cell.fill = PatternFill('solid', fgColor=self.COLORS['background'])
-                    elif cell.value >= 50:
-                        cell.fill = PatternFill('solid', fgColor=self.COLORS['warning'])
-                    else:
-                        cell.fill = PatternFill('solid', fgColor=self.COLORS['danger'])
-
     # Canonical seniority buckets emitted by GoalsTableProcessor._infer_seniority.
     # Must stay in sync with frontend/src/lib/seniority.ts so the dashboard
     # filter and this export report identical headcounts.
@@ -697,42 +590,17 @@ class ExcelExportEngine:
                     r.get('coherenceIndex', {}).get('score', 0)
                     for r in level_results
                 ) / len(level_results)
-                avg_composite = (avg_alignment * 0.6) + (avg_quality * 0.4)
             else:
-                avg_alignment = avg_quality = avg_coherence = avg_composite = 0
+                avg_alignment = avg_quality = avg_coherence = 0
 
             seniority_data[level] = {
                 'count': len(level_results),
                 'avg_alignment': round(avg_alignment, 1),
                 'avg_quality': round(avg_quality, 1),
-                'avg_coherence': round(avg_coherence, 1),
-                'avg_composite': round(avg_composite, 1)
+                'avg_coherence': round(avg_coherence, 1)
             }
 
         return seniority_data
-
-    def _calculate_tier_distribution(self) -> Dict[str, Dict[str, Any]]:
-        """Calculate tier distribution."""
-        tier_counts = {'High': 0, 'Moderate': 0, 'Low': 0}
-        valid_results = [r for r in self.results if 'error' not in r]
-
-        for result in valid_results:
-            alignment = result.get('overallAlignmentScore', 0)
-            quality = result.get('overallQualityScore', 0)
-            composite = (alignment * 0.6) + (quality * 0.4)
-
-            if composite >= 80:
-                tier_counts['High'] += 1
-            elif composite >= 50:
-                tier_counts['Moderate'] += 1
-            else:
-                tier_counts['Low'] += 1
-
-        total = len(valid_results) if valid_results else 1
-        return {
-            tier: {'count': count, 'percentage': (count / total) * 100}
-            for tier, count in tier_counts.items()
-        }
 
     def _calculate_perspective_coverage(self) -> Dict[str, Tuple[int, int]]:
         """Per perspective: KPIs and priorities with at least one linked goal, and how many there are."""
@@ -780,7 +648,7 @@ class ExcelExportEngine:
 def generate_excel_export(
     strategic_framework: Dict[str, Any],
     analysis_results: List[Dict[str, Any]],
-    recommendations: Optional[Dict[str, Dict[str, Any]]] = None,
+    coaching: Optional[Dict[str, Dict[str, Any]]] = None,
     output_path: Optional[str] = None
 ) -> str:
     """
@@ -789,7 +657,7 @@ def generate_excel_export(
     Args:
         strategic_framework: Strategic framework data
         analysis_results: List of analysis results
-        recommendations: Optional recommendations dict
+        coaching: questions for each person, by document ID
         output_path: Optional output path (defaults to temp file)
 
     Returns:
@@ -799,5 +667,5 @@ def generate_excel_export(
         import tempfile
         output_path = tempfile.mktemp(suffix='.xlsx')
 
-    engine = ExcelExportEngine(strategic_framework, analysis_results, recommendations)
+    engine = ExcelExportEngine(strategic_framework, analysis_results, coaching)
     return engine.generate_workbook(output_path)

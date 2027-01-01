@@ -295,20 +295,19 @@ class TestThroughTheApp:
         unlinked = next(g for a in data['analyses'] for g in a['goals'] if g['cascade'].get('code') == '111')
         assert unlinked['reachesUnsaid'] is None and 'question whether it is needed' in unlinked['gaps'][0]
 
-    def test_suggested_wording_uses_the_reason_given_and_reaches_the_pdf(self, client):
-        """The PDF looked only at the first five people, so a sixth person's suggestions were lost."""
+    def test_coaching_uses_the_reason_given_and_reaches_the_pdf(self, client):
+        """The PDF looked only at the first five people, so a sixth person's page was lost."""
         data = self.analyse(client, 'g.xlsx', client.get('/api/templates/goals?example=true').content)
         person = next(a for a in data['analyses'] if a['employeeContext']['employeeName'] == 'E006')
         assert person is data['analyses'][5]
-        reply = client.post(f"/api/recommendations/{person['documentId']}", json={'api_key': ''}).json()
-        rec = reply['recommendations'][0]
-        assert rec['suggestedWording'].endswith('because quick answers are what shoppers rate highest in the satisfaction score')
-        assert [l['itemId'] for l in rec['links']] == ['C1']
-        assert not any('still worth doing' in q for q in rec['questions'])
+        goal = client.post(f"/api/coaching/{person['documentId']}", json={'api_key': ''}).json()['goals'][0]
+        assert 'because "quick answers are what shoppers rate highest' in goal['questions'][0]
+        assert [l['itemId'] for l in goal['links']] == ['C1']
+        assert not any('still worth doing' in q for q in goal['questions'])
         import pdfplumber
         with pdfplumber.open(io.BytesIO(client.post('/api/export/pdf').content)) as pdf:
             text = ' '.join(' '.join((p.extract_text() or '') for p in pdf.pages).split())
-        assert 'because quick answers are what shoppers rate highest' in text
+        assert 'quick answers are what shoppers rate highest' in text
 
     def test_reports_carry_the_line_of_sight(self, client):
         self.analyse(client, 'g.xlsx', client.get('/api/templates/goals?example=true').content)

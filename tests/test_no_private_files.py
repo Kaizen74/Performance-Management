@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).parent.parent
 MADE_UP = {f'tests/fixtures/{name}' for name in (
     'mock_employee_goals.docx', 'mock_kpi_tracker.xlsx', 'mock_strategy_doc.pdf', 'mock_strategy_presentation.pptx')}
-TYPES = ('xlsx', 'xlsm', 'xlsb', 'xls', 'csv', 'tsv', 'ods', 'numbers', 'pdf', 'docx', 'doc', 'odt', 'rtf', 'pptx', 'ppt', 'odp', 'key')
+TYPES = ('xlsx', 'xlsm', 'xlsb', 'xls', 'csv', 'tsv', 'ods', 'numbers', 'pdf', 'docx', 'doc', 'odt', 'rtf', 'pptx', 'ppt', 'odp', 'key', 'db')
 
 pytestmark = pytest.mark.skipif(
     not (ROOT / '.git').exists() or not shutil.which('git'), reason='needs the git repository')

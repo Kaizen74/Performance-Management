@@ -1,6 +1,6 @@
 """
 Test Suite for Recommendation Engine (Milestone 5)
-Tests suggestions for better goal wording, and the summary for a whole group.
+Tests coaching questions, checking someone's own wording, and the summary for a whole group.
 """
 
 import os
@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 
 from analyzers.recommendation_engine import (
-    BuiltInAdviser, GoalRecommendationEngine, blank_invented_numbers,
+    ALWAYS_ASK, BuiltInAdviser, GoalRecommendationEngine, check_wording,
 )
 from analyzers import AlignmentAnalyzer
 from scoring import BuiltInChecker
@@ -76,61 +76,70 @@ def analyse(document):
 class FakeAdviser(BuiltInAdviser):
     """Stands in for Claude, and misbehaves in the ways an AI can."""
 
-    def suggest_wording(self, items, goals, role):
-        return [{
-            'goalId': g['goalId'], 'suggestedWording': 'Raise engagement from 61% to 80% and save S$250,000 by 2027',
-            'questions': ['What is the level today?'], 'itemIds': ['L2', 'X9'], 'rationale': 'Names a measure.',
-        } for g in goals] + [{'goalId': 'G99', 'suggestedWording': 'x', 'questions': [], 'itemIds': [], 'rationale': ''}]
+    def ask_questions(self, items, goals, role):
+        return [{'goalId': g['goalId'], 'questions': [
+            'What would be different for the team?',
+            'Raise engagement to a higher level by the end of the year.',
+            'Could you raise engagement from 61% to 80%?',
+        ]} for g in goals] + [{'goalId': 'G99', 'questions': ['Why?']}]
 
 
-class TestGoalRecommendationEngine:
-    """Suggestions for one person."""
+class TestCoaching:
+    """The app asks. The person who does the work writes."""
 
     @pytest.fixture(autouse=True)
     def setup(self):
         self.engine = GoalRecommendationEngine(claude_client=BuiltInAdviser())
         self.analysis = analyse(WEAK_GOALS)
 
-    def test_one_recommendation_per_weak_goal(self):
-        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
-        assert sorted(r['goalId'] for r in result['recommendations']) == ['G1', 'G2', 'G3']
+    def test_questions_for_each_weak_goal(self):
+        result = self.engine.generate_coaching(MOCK_FRAMEWORK, self.analysis)
+        assert sorted(g['goalId'] for g in result['goals']) == ['G1', 'G2', 'G3']
         assert result['documentId'] == self.analysis['documentId']
+        for goal in result['goals']:
+            assert goal['gaps'] and 2 <= len(goal['questions']) <= 4
+            assert all(q.endswith('?') for q in goal['questions']) and goal['questions'][-1] == ALWAYS_ASK
 
-    def test_recommendation_structure(self):
-        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
-        for rec in result['recommendations']:
-            assert rec['recommendationId'] and rec['originalGoal']
-            assert rec['suggestedWording'].startswith(rec['originalGoal'])
-            assert rec['gaps'] and rec['questions']
-        assert result['metadata']['recommendationCount'] == 3
-        assert 'generationTimestamp' in result['metadata']
+    def test_no_goal_is_written_for_anyone(self):
+        """People act less on goals that were written for them."""
+        result = self.engine.generate_coaching(MOCK_FRAMEWORK, self.analysis)
+        allowed = {'goalId', 'goalText', 'strengths', 'gaps', 'questions', 'links'}
+        for goal in result['goals']:
+            assert set(goal) == allowed
+            assert not any('[' in text for text in [*goal['questions'], *goal['gaps']])
 
-    def test_unknown_numbers_are_left_blank(self):
-        """Without AI, missing figures are blanks to fill in, never guesses."""
-        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
-        for rec in result['recommendations']:
-            assert '[target]' in rec['suggestedWording']
-            assert not any(ch.isdigit() for ch in rec['suggestedWording'])
+    def test_ai_answers_dressed_as_questions_are_dropped(self):
+        result = GoalRecommendationEngine(claude_client=FakeAdviser()).generate_coaching(MOCK_FRAMEWORK, self.analysis)
+        assert len(result['goals']) == 3  # the made-up goal G99 is ignored
+        for goal in result['goals']:
+            assert goal['questions'] == ['What would be different for the team?', ALWAYS_ASK]
 
-    def test_no_score_is_predicted(self):
-        result = self.engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
-        assert 'projected' not in str(result).lower() and 'predicted' not in str(result).lower()
+    def test_built_in_questions_step_in_when_an_ai_asks_none(self):
+        class Silent(BuiltInAdviser):
+            def ask_questions(self, items, goals, role):
+                return []
 
-    def test_ai_invented_numbers_and_ids_are_removed(self):
-        engine = GoalRecommendationEngine(claude_client=FakeAdviser())
-        result = engine.generate_recommendations(MOCK_FRAMEWORK, self.analysis)
-        assert len(result['recommendations']) == 3  # the made-up goal G99 is ignored
-        for rec in result['recommendations']:
-            assert '61' not in rec['suggestedWording'] and '250,000' not in rec['suggestedWording']
-            assert [l['itemId'] for l in rec['links']] == ['L2']  # X9 does not exist
+        result = GoalRecommendationEngine(claude_client=Silent()).generate_coaching(MOCK_FRAMEWORK, self.analysis)
+        assert all(len(g['questions']) >= 2 for g in result['goals'])
 
-    def test_good_goals_get_no_suggestions(self):
+    def test_strengths_come_first_and_are_true(self):
+        part = analyse({'fileName': 'a', 'extractedText': '1. Raise NPS from 62 to 72'})
+        goal = self.engine.generate_coaching(MOCK_FRAMEWORK, part)['goals'][0]
+        assert 'It has a target number.' in goal['strengths'] and 'It has a date.' not in goal['strengths']
+        assert 'By when?' in goal['questions'] and not any('number will tell you' in q for q in goal['questions'])
+
+    def test_good_goals_need_no_coaching(self):
         good = analyse({'fileName': 'a', 'extractedText': '1. Raise NPS from 62 to 72 by December 2027'})
-        assert self.engine.generate_recommendations(MOCK_FRAMEWORK, good)['recommendations'] == []
+        assert self.engine.generate_coaching(MOCK_FRAMEWORK, good)['goals'] == []
 
-    def test_number_check_keeps_numbers_that_were_given(self):
-        text = blank_invented_numbers('Cut cost by 5% and injuries to 8', 'Cut cost by 5%')
-        assert '5%' in text and '[number to agree]' in text and ' 8' not in text
+    def test_own_wording_is_judged_by_the_same_rules(self):
+        goal = next(g for g in self.analysis['goals'] if 'engagement' in g['goalText'])
+        better = 'Raise employee engagement from 61% to 70% by December 2027'
+        checked = check_wording(BuiltInChecker(), MOCK_FRAMEWORK, goal, f'  {better}  ')
+        in_a_file = analyse({'fileName': 'a', 'extractedText': f'1. {better}'})['goals'][0]
+        assert checked['gaps'] == [] and checked['linkStrength'] == 'direct'
+        for field in ('goalText', 'linkStrength', 'criteria', 'gaps', 'alignedObjectives', 'qualityScore'):
+            assert checked[field] == in_a_file[field], field
 
 
 class TestPortfolioSummary:
