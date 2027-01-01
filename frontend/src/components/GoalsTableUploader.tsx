@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { TemplateLinks } from './TemplateLinks';
+import { api } from '../lib/api';
 import { useAnalysis } from '../contexts/AnalysisContext';
 
 interface UploadedEmployee {
@@ -18,15 +19,17 @@ interface GoalsTableResponse {
   totalGoals: number;
   columnMapping: Record<string, string>;
   employees: UploadedEmployee[];
+  /** True when earlier decisions were put into a saved check first */
+  previousSaved: boolean;
 }
 
 export function GoalsTableUploader() {
   const {
     goalDocuments,
-    addGoalDocument,
-    removeDocument,
+    setGoalDocuments,
     setCurrentStep,
-    setProcessing,
+    needReader,
+    requestRun,
   } = useAnalysis();
 
   const [dragOver, setDragOver] = useState(false);
@@ -69,39 +72,16 @@ export function GoalsTableUploader() {
       const formData = new FormData();
       formData.append('file', file);
 
-      const response = await fetch('/api/upload/goals-table', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to upload goals table');
-      }
-
-      const result: GoalsTableResponse = await response.json();
+      const result = await api<GoalsTableResponse>('/upload/goals-table', { method: 'POST', form: formData });
       setUploadResult(result);
 
-      // Add each employee as a goal document to the context
-      for (const emp of result.employees) {
-        addGoalDocument({
+      setGoalDocuments(
+        result.employees.map((emp) => ({
           documentId: emp.documentId,
           fileName: `${emp.employeeName || 'Unknown'} (${file.name})`,
-          documentType: 'goals',
-          extractedText: '',
-          structuredSections: [],
-          metadata: {
-            pageCount: 1,
-            wordCount: emp.goalCount * 50, // Approximate word count
-            extractionTimestamp: new Date().toISOString(),
-            goalCount: emp.goalCount,
-            employeeName: emp.employeeName,
-            jobTitle: emp.jobTitle,
-            department: emp.department,
-            seniorityLevel: emp.seniorityLevel,
-          } as any,
-        });
-      }
+          documentType: 'goals' as const,
+        }))
+      );
 
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : 'Upload failed');
@@ -111,15 +91,15 @@ export function GoalsTableUploader() {
   };
 
   const handleClearAll = () => {
-    // Remove all goal documents
-    goalDocuments.forEach(doc => removeDocument(doc.documentId, 'goals'));
+    setGoalDocuments([]);
     setUploadResult(null);
     setUploadError(null);
   };
 
   const handleNext = () => {
+    if (needReader()) return;
+    requestRun(true);
     setCurrentStep('processing');
-    setProcessing(true, 'Starting analysis...');
   };
 
   const handleBack = () => {
@@ -215,6 +195,12 @@ export function GoalsTableUploader() {
                 </div>
               </div>
             </div>
+
+            {uploadResult.previousSaved && (
+              <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+                The decisions recorded on the previous goals were saved first. You will find them under Quarterly Check.
+              </p>
+            )}
 
             {/* Column Mapping Info */}
             <div className="p-3 bg-slate-50 rounded-lg text-sm">

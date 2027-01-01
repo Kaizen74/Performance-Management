@@ -77,7 +77,8 @@ senior serve service services set share shared sharing site sites solution solut
 station stations strategic strategy strengthen strong submit success successful successfully support sustain system
 systems take target targets task tasks team teams the through time timely to top total track transform transformation
 two three under unit units up update use using value vs week weekly well while win with within work working world year
-years yearly zero
+years yearly zero january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec
 """.split())
 
 STOPWORDS = set("""

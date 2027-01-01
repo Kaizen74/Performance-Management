@@ -12,9 +12,11 @@ from .strategy_items import StrategyItem, strategy_items
 from .goals import split_goals
 from .builtin_checker import BuiltInChecker
 from .evidence import verify_evidence
-from .rubric import RUBRIC_VERSION, score_employee
+from .rubric import RUBRIC_VERSION, score_employee, score_goal
+from .cascade import align_advice, build_cascade
 
 __all__ = [
     'StrategyItem', 'strategy_items', 'split_goals', 'BuiltInChecker',
-    'verify_evidence', 'RUBRIC_VERSION', 'score_employee',
+    'verify_evidence', 'RUBRIC_VERSION', 'score_employee', 'score_goal',
+    'align_advice', 'build_cascade',
 ]

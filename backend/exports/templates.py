@@ -6,7 +6,8 @@ The app reads only the tabs to fill in. Everything in the examples is made up:
 "Brightwell Home" is not a real company and no real person is described.
 """
 
-from typing import Any, List, Sequence, Tuple
+import re
+from typing import Any, Dict, List, Sequence, Tuple
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
@@ -39,6 +40,19 @@ GOALS_COLUMNS = [
                               'Leave them all blank to count goals equally.'),
 ]
 
+# Optional. They record how goals connect, and never change a score.
+CASCADE_COLUMNS = [
+    ('Goal ID', 10, False, 'A short code for this goal, such as 101. Use each code once. Others use it to point to this goal.'),
+    ('Manager', 16, False, "The manager's name or code, exactly as it appears in the Employee Name column."),
+    ('Supports', 12, False, 'The ID of the one goal or KPI directly above this goal, such as 101 or F1.'),
+    ('Own, Contribute or Monitor', 16, False, 'Own: you answer for the result. Contribute: your work moves it. Monitor: you only track it. '
+                                              'Each KPI should have one owner.'),
+    ('Works with', 16, False, 'Names or codes of people who share this goal or whose work it needs, separated by commas. '
+                              'It counts only when they list you too.'),
+    ('It moves because', 44, False, 'Finish the sentence: "If I achieve this, the goal above moves because..."'),
+    ('Guardrail', 30, False, 'What must not get worse while you chase this target, such as quality while cutting cost.'),
+]
+
 ABOUT_QUESTIONS = [
     ('Whose strategy is this?', 'Whole organisation'),
     ('Name', 'Brightwell Home (a made-up company)'),
@@ -58,27 +72,48 @@ STRATEGY_EXAMPLE = [
 
 # The last column is a comment for the reader. It appears only on the example tab.
 GOALS_EXAMPLE = [
+    ('E005', 'Sales Director', 'Sales', 'Senior management', 'Grow company sales by 6% by December 2027', 60,
+     '101', '', 'F1', 'Own', '', '', 'Margin stays above 40%',
+     'Strong. Owns KPI F1, and names what must not get worse.'),
+    ('E005', 'Sales Director', 'Sales', 'Senior management', 'Raise customer satisfaction from 78 to 85 by December 2027', 40,
+     '102', '', 'C1', 'Own', '', '', '',
+     'Strong. Owns KPI C1.'),
     ('E001', 'Store Manager', 'Stores', 'Team leader', 'Grow store sales from $2.0m to $2.2m by December 2027', 50,
-     'Strong. Moves KPI F1, with a start, a target and a date.'),
+     '103', 'E005', '101', 'Contribute', '', '', '',
+     "Strong. Translates the director's goal 101 into this store's own target."),
     ('E001', 'Store Manager', 'Stores', 'Team leader', 'Raise the store satisfaction score from 76 to 84 by September 2027', 30,
-     'Strong. Moves KPI C1.'),
+     '104', 'E005', '102', 'Contribute', 'E002', '', '',
+     'Strong. E001 and E002 name each other, so the shared work is confirmed.'),
     ('E001', 'Store Manager', 'Stores', 'Team leader', 'Attend monthly leadership meetings', 20,
-     'Weak. Describes an activity, and no KPI depends on it. What should change because of the meetings?'),
+     '105', 'E005', '', '', '', '', '',
+     'Weak. Describes an activity and supports nothing. What should change because of the meetings?'),
+    ('E006', 'Shop Assistant', 'Stores', 'Individual contributor', 'Grow company sales by 6% by December 2027', 50,
+     '106', 'E001', '101', 'Contribute', '', '', '',
+     "Copied down. It repeats the director's goal, which a shop assistant cannot deliver. What is this person's part?"),
+    ('E006', 'Shop Assistant', 'Stores', 'Individual contributor', 'Answer 95% of customer questions within 5 minutes by June 2027', 50,
+     '107', 'E001', '104', 'Contribute', '', 'quick answers are what shoppers rate highest in the satisfaction score', '',
+     'Strong. The reason shows how a small goal moves a bigger one.'),
     ('E002', 'Quality Lead', 'Supply', 'Team leader', 'Cut the product return rate from 9% to 6% by December 2027', 60,
-     'Strong. Moves KPI P1.'),
+     '108', '', 'P1', 'Own', 'E001', '', '',
+     'Strong. Owns KPI P1.'),
     ('E002', 'Quality Lead', 'Supply', 'Team leader', 'Improve workplace safety', 40,
-     'Partly there. It is in the area of KPI P2, but has no result, target or date. '
-     'Better: "Cut workplace accidents from 9 to 5 by December 2027".'),
+     '109', '', 'P2', 'Contribute', '', '', '',
+     'Drifted. It names KPI P2 but not what will change. Better: "Cut workplace accidents from 9 to 5 by December 2027". '
+     'P2 also has no owner.'),
     ('E003', 'HR Partner', 'People', 'Individual contributor', 'Raise staff retention from 82% to 88% by December 2027', 70,
-     'Strong. Moves KPI L1.'),
+     '110', '', 'L1', 'Own', '', '', '',
+     'Strong. Owns KPI L1.'),
     ('E003', 'HR Partner', 'People', 'Individual contributor', 'Redesign the staff newsletter by June 2027', 30,
+     '111', '', '', '', '', '', '',
      'Has a date, but no link to the strategy. Drop it, or say which KPI it helps.'),
     ('E004', 'Finance Director', 'Finance', 'Senior management', 'Cut operating cost per order from $14 to $12 by December 2027', 100,
-     'Strong. Moves KPI F2.'),
+     '112', '', 'F2', 'Own', 'E002', '', '',
+     'Strong, with two things to settle. E002 has not listed E004 in return, and cutting cost needs a guardrail.'),
 ]
 
 HEADER = PatternFill('solid', fgColor='1E3A5F')
 REQUIRED = PatternFill('solid', fgColor='2563EB')
+CONNECTS = PatternFill('solid', fgColor='0F766E')
 LINE = Border(bottom=Side(style='thin', color='CBD5E1'))
 WRAP = Alignment(wrap_text=True, vertical='top')
 
@@ -87,18 +122,21 @@ def _headers(sheet, columns: Sequence[Tuple[str, int]], required: Sequence[str] 
     for i, (name, width) in enumerate(columns, 1):
         cell = sheet.cell(1, i, name)
         cell.font = Font(name='Calibri', bold=True, color='FFFFFF')
-        cell.fill = REQUIRED if name in required else HEADER
+        cell.fill = REQUIRED if name in required else CONNECTS if name in {c[0] for c in CASCADE_COLUMNS} else HEADER
         cell.alignment = Alignment(wrap_text=True, vertical='center')
         sheet.column_dimensions[get_column_letter(i)].width = width
-    sheet.row_dimensions[1].height = 24
+    sheet.row_dimensions[1].height = 32
     sheet.freeze_panes = 'A2'
 
 
 def _rows(sheet, rows: Sequence[Sequence[Any]]) -> None:
     for row in rows:
-        sheet.append(list(row))
+        # IDs such as 101 go in as numbers, or Excel flags them. 007 stays text, to keep its zeros.
+        sheet.append([int(v) if re.fullmatch(r'0|[1-9]\d{0,14}', str(v)) else None if v == '' else v for v in row])
         for cell in sheet[sheet.max_row]:
             cell.alignment, cell.border = WRAP, LINE
+            if isinstance(cell.value, str):
+                cell.data_type = 's'  # a goal starting with "=" is text, not a formula
 
 
 def _blank_rows(sheet, count: int = 60) -> None:
@@ -158,26 +196,59 @@ def _strategy(filled: bool) -> Workbook:
     return book
 
 
-def _goals(filled: bool) -> Workbook:
+def _goals(filled: bool, rows: Sequence[Sequence[Any]] = ()) -> Workbook:
+    columns = GOALS_COLUMNS + CASCADE_COLUMNS
     book = Workbook()
     sheet = book.active
     sheet.title = 'Goals'
-    _headers(sheet, [c[:2] for c in GOALS_COLUMNS], [c[0] for c in GOALS_COLUMNS if c[2]])
-    if filled:
-        _rows(sheet, [row[:-1] for row in GOALS_EXAMPLE])
+    _headers(sheet, [c[:2] for c in columns], [c[0] for c in columns if c[2]])
+    if filled or rows:
+        _rows(sheet, rows or [row[:-1] for row in GOALS_EXAMPLE])
+    last = max(ROWS_TO_FORMAT, sheet.max_row + 100)
     _blank_rows(sheet)
-    _choices(sheet, 'D', SENIORITY)
+    _choices(sheet, 'D', SENIORITY, last=last)
+    _choices(sheet, 'J', ['Own', 'Contribute', 'Monitor'], last=last)
+    sheet.freeze_panes = 'B2'
 
     _help(book, [
         'Fill in the "Goals" tab, one goal per row. The bright blue columns are required.',
         'For someone with three goals, use three rows with the same name or code.',
+        'The green columns are optional. They show how goals connect to each other and to the strategy. '
+        'Fill them in from the top of the organisation down.',
         'Save the file as Excel (.xlsx) and upload it on the Goals screen.',
         'Keep the tab names and column headings as they are. The app ignores this tab and the worked example.',
-    ], GOALS_COLUMNS)
+    ], columns)
     example = book.create_sheet(EXAMPLE)
-    _headers(example, [c[:2] for c in GOALS_COLUMNS] + [('What makes it strong or weak', 64)])
+    _headers(example, [c[:2] for c in columns] + [('What makes it strong or weak', 64)])
     _rows(example, GOALS_EXAMPLE)
     return book
+
+
+def goals_to_complete(analyses: List[Dict[str, Any]], cascade: Dict[str, Any]) -> Workbook:
+    """
+    The goals just analysed, in the template, with the green columns started.
+
+    Every goal gets an ID. "Supports" holds what the person stated or, failing
+    that, the KPI the app found in the wording, for them to confirm or change.
+    """
+    placed = {n['key']: n for n in cascade['goals']}
+    used = {n['code'].lower() for n in cascade['goals']} | {k['id'].lower() for k in cascade['kpis']}
+    rows, number = [], 100
+    for analysis in analyses:
+        person = analysis.get('employeeContext') or {}
+        for goal in analysis['goals']:
+            node = placed[f"{analysis['documentId']}:{goal['goalId']}"]
+            code = node['code']
+            while not code:
+                number += 1
+                code = str(number) if str(number) not in used else ''
+            rows.append([
+                node['owner'], person.get('jobTitle'), person.get('department'), (person.get('seniorityLevel') or '').capitalize(),
+                goal['goalText'], goal['weight'], code, node['manager'],
+                node['parentStated'] or (node['parent'] or {}).get('id'), (node['role'] or '').capitalize(),
+                ', '.join(node['worksWith']), node['because'], node['guardrail'],
+            ])
+    return _goals(False, rows)
 
 
 def build_template(kind: str, filled: bool = False) -> Workbook:

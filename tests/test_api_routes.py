@@ -18,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'backend'))
 from fastapi.testclient import TestClient
 
 from main import app
-from api import routes
 
 
 STRATEGY_TEXT = """
@@ -61,13 +60,9 @@ def _make_strategy_docx() -> bytes:
 
 
 @pytest.fixture()
-def client():
-    """TestClient with clean server-side stores per test."""
-    routes.document_store.clear()
-    routes.framework_store.clear()
-    routes.analysis_store.clear()
-    routes.recommendation_store.clear()
-    routes.portfolio_recommendations_store.clear()
+def client(workspace):
+    """TestClient with an empty workspace per test."""
+    workspace.clear()
     with TestClient(app) as test_client:
         yield test_client
 
@@ -91,7 +86,7 @@ def analyzed_client(client):
     )
     assert resp.status_code == 200, resp.text
 
-    resp = client.post("/api/analyze/goals", json={"api_key": "", "framework_id": None})
+    resp = client.post("/api/analyze/goals", json={"api_key": ""})
     assert resp.status_code == 200, resp.text
     client.goals_response = resp.json()
     return client
@@ -145,14 +140,14 @@ class TestUploadEndpoints:
             files={"file": ("strategy.docx", _make_strategy_docx(),
                             "application/octet-stream")},
         )
-        assert resp.status_code == 400
+        assert resp.status_code in (404, 405)
 
 
 class TestAnalysisContract:
     """Assert the response schema the frontend AnalysisContext depends on."""
 
-    def test_strategy_framework_contract(self, analyzed_client):
-        framework = list(routes.framework_store.values())[0]
+    def test_strategy_framework_contract(self, analyzed_client, workspace):
+        framework = workspace.framework
         # Fields consumed by StrategicFrameworkView / AnalysisContext
         assert 'organizationalPurpose' in framework
         assert 'strategicPerspectives' in framework
@@ -191,28 +186,23 @@ class TestAnalysisContract:
             # Employee context from the goals table flows through
             assert analysis['employeeContext']['employeeName'] in ('Alice Tan', 'Ben Lim')
 
-    def test_recommendations_contract(self, analyzed_client):
-        analysis = list(routes.analysis_store.values())[0]
+    def test_coaching_contract(self, analyzed_client, workspace):
+        analysis = list(workspace.analyses.values())[0]
         resp = analyzed_client.post(
-            f"/api/recommendations/{analysis['documentId']}",
+            f"/api/coaching/{analysis['documentId']}",
             json={"api_key": ""},
         )
         assert resp.status_code == 200, resp.text
         data = resp.json()
-        recs = data['recommendations']
-        assert len(recs) >= 1
-        for rec in recs:
-            assert rec['originalClassification'] in (
-                'Strategic Driver', 'Busy Work Trap', 'Rogue Project', 'Distraction'
-            )
-            assert rec['suggestedWording'] and rec['questions'] and rec['gaps']
+        assert data['goals']
+        for goal in data['goals']:
+            assert goal['goalText'] and goal['questions'] and goal['gaps']
 
 
 class TestExportEndpoints:
-    def test_export_status(self, analyzed_client):
-        resp = analyzed_client.get("/api/export/status")
-        assert resp.status_code == 200
-        assert resp.json()["canExport"] is True
+    def test_nothing_to_export_before_an_analysis(self, client):
+        for kind in ("excel", "pdf"):
+            assert client.post(f"/api/export/{kind}").status_code == 400
 
     def test_export_excel_and_cleanup(self, analyzed_client):
         resp = analyzed_client.post("/api/export/excel")
@@ -240,10 +230,8 @@ def tempfile_dir() -> str:
 
 
 class TestResetEndpoint:
-    def test_reset_clears_stores(self, analyzed_client):
-        assert routes.document_store and routes.framework_store
+    def test_reset_clears_stores(self, analyzed_client, workspace):
+        assert workspace.documents and workspace.framework
         resp = analyzed_client.post("/api/reset")
         assert resp.status_code == 200
-        assert not routes.document_store
-        assert not routes.framework_store
-        assert not routes.analysis_store
+        assert not any(getattr(workspace, name) for name in workspace.EMPTY)

@@ -16,6 +16,19 @@ from scoring.goals import split_cell
 SENIORITY_LEVELS = ('individual contributor', 'team leader', 'senior management')
 
 
+# Optional columns that record how goals connect. Headings must match exactly, so
+# an ordinary HR export cannot trigger them by accident.
+CASCADE_COLUMNS = {
+    'code': ('goal id', 'goal code', 'goal reference', 'goal ref'),
+    'manager': ('manager', 'line manager', 'manager name', 'reports to'),
+    'parent': ('supports', 'supports goal or kpi', 'parent goal', 'parent goal id', 'parent'),
+    'role': ('own, contribute or monitor', 'own / contribute / monitor', 'goal role', 'accountability'),
+    'worksWith': ('works with', 'shared with', 'depends on'),
+    'because': ('it moves because', 'because'),
+    'guardrail': ('guardrail', 'must not get worse'),
+}
+
+
 def grade_level(grade: Optional[str], setting: str) -> Optional[str]:
     """
     Look a grade up in the SGAA_GRADES setting, such as
@@ -51,6 +64,7 @@ class EmployeeGoalRecord:
     seniorityLevel: Optional[str]
     goals: List[Dict[str, str]]
     rawData: Dict[str, Any]
+    manager: Optional[str] = None
 
 
 class GoalsTableProcessor:
@@ -194,7 +208,10 @@ class GoalsTableProcessor:
             raise ValueError("The file contains no data")
 
         # Detect column mappings
-        column_mapping = self._detect_columns(df)
+        # Cascade columns are set aside first: "Goal ID" is neither a goal nor an employee ID
+        cascade = self._cascade_columns(df)
+        column_mapping = self._detect_columns(df.drop(columns=[c for group in cascade.values() for c in group]))
+        column_mapping['cascade'] = cascade
 
         # Extract employee goals
         employee_records = self._extract_employee_goals(df, column_mapping)
@@ -217,10 +234,10 @@ class GoalsTableProcessor:
 
         try:
             if lower_path.endswith('.csv'):
-                # Try different encodings
+                # Try different encodings. Cells stay as typed: a code like 007 keeps its zeros.
                 for encoding in ['utf-8', 'latin-1', 'cp1252']:
                     try:
-                        return self.pd.read_csv(file_path, encoding=encoding)
+                        return self.pd.read_csv(file_path, encoding=encoding, dtype=object)
                     except UnicodeDecodeError:
                         continue
                 raise ValueError("Could not decode CSV file")
@@ -237,15 +254,40 @@ class GoalsTableProcessor:
                             break
 
                     if goal_sheet:
-                        return self.pd.read_excel(xlsx, sheet_name=goal_sheet)
+                        return self.pd.read_excel(xlsx, sheet_name=goal_sheet, dtype=object)
                     else:
-                        return self.pd.read_excel(xlsx, sheet_name=0)
+                        return self.pd.read_excel(xlsx, sheet_name=0, dtype=object)
 
             else:
                 raise ValueError(f"Unsupported file type. Use CSV or Excel (.xlsx, .xls)")
 
         except Exception as e:
             raise ValueError(f"Failed to read file: {str(e)}")
+
+    def _cascade_columns(self, df) -> Dict[str, List[Any]]:
+        found: Dict[str, List[Any]] = {}
+        for column in df.columns:
+            heading = re.sub(r'\s+', ' ', re.sub(r'\(optional\)', '', str(column), flags=re.I)).strip().lower()
+            for field, headings in CASCADE_COLUMNS.items():
+                if heading in headings:
+                    found.setdefault(field, []).append(column)
+        return found
+
+    def _with_cascade(self, goals: List[Dict[str, Any]], row, column_mapping) -> List[Dict[str, Any]]:
+        """Add what this row says about how its goal connects to others."""
+        given = {
+            field: '; '.join(v for v in (self._get_value(row, c) for c in columns) if v)
+            for field, columns in (column_mapping.get('cascade') or {}).items() if field != 'manager'
+        }
+        # A column of numbers with gaps is read as 7.0 rather than 7
+        given = {field: re.sub(r'^(\d+)\.0$', r'\1', value) for field, value in given.items() if value}
+        if len(goals) > 1:
+            given.pop('code', None)  # one ID cannot stand for several goals
+        return [{**goal, 'cascade': given} for goal in goals] if given else goals
+
+    def _manager(self, rows, column_mapping) -> Optional[str]:
+        columns = (column_mapping.get('cascade') or {}).get('manager') or []
+        return next((v for row in rows for v in (self._get_value(row, c) for c in columns) if v), None)
 
     def _detect_columns(self, df) -> Dict[str, Optional[str]]:
         """
@@ -475,7 +517,7 @@ class GoalsTableProcessor:
             employee_id = str(row[id_col]).strip()
 
         # Extract goals
-        goals = self._extract_goals_from_row(row, column_mapping)
+        goals = self._with_cascade(self._extract_goals_from_row(row, column_mapping), row, column_mapping)
 
         if not goals:
             return None
@@ -495,7 +537,8 @@ class GoalsTableProcessor:
                 self._get_value(row, column_mapping.get('payscale'))
             ),
             goals=goals,
-            rawData=row.to_dict()
+            rawData=row.to_dict(),
+            manager=self._manager([row], column_mapping)
         )
 
     def _group_to_record(
@@ -526,7 +569,7 @@ class GoalsTableProcessor:
         all_goals = []
         for _, row in group_df.iterrows():
             goals = self._extract_goals_from_row(row, column_mapping)
-            all_goals.extend(goals)
+            all_goals.extend(self._with_cascade(goals, row, column_mapping))
 
         # If no goals extracted, still include employee with a placeholder
         # This ensures we don't silently drop employees from the analysis
@@ -553,7 +596,8 @@ class GoalsTableProcessor:
                 self._get_value(first_row, column_mapping.get('payscale'))
             ),
             goals=all_goals,
-            rawData=first_row.to_dict()
+            rawData=first_row.to_dict(),
+            manager=self._manager([r for _, r in group_df.iterrows()], column_mapping)
         )
 
     def _extract_goals_from_row(
@@ -939,6 +983,7 @@ class GoalsTableProcessor:
             'group': record.group,
             'company': record.company,
             'seniorityLevel': record.seniorityLevel,
+            'manager': record.manager,
             'goals': record.goals,
             'goalCount': len(record.goals)
         }
@@ -1023,6 +1068,7 @@ class GoalsTableProcessor:
                     'businessUnit': employee.get('businessUnit'),
                     'department': employee.get('department'),
                     'seniorityLevel': employee.get('seniorityLevel'),
+                    'manager': employee.get('manager'),
                     # Also include goals in metadata for backward compatibility
                     'goalsWithWeights': employee.get('goals', [])
                 },

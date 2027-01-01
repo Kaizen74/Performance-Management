@@ -121,3 +121,15 @@ body {
     display: none !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    min-height: 0;
+    background: #ffffff;
+  }
+}

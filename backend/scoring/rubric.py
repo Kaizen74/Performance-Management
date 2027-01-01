@@ -51,6 +51,10 @@ def score_goal(goal: Dict[str, Any], evidence: Dict[str, Any]) -> Dict[str, Any]
     base = {
         'goalId': goal['goalId'], 'goalText': goal['goalText'],
         'weight': goal.get('weight'), 'category': goal.get('category', ''),
+        # Carried along for the line-of-sight view. It plays no part in the score.
+        'cascade': goal.get('cascade') or {},
+        # A KPI this goal reaches by the connections recorded, though its own words do not show it
+        'reachesUnsaid': None,
     }
     if not evidence.get('readable', True):
         return {
@@ -133,7 +137,7 @@ def score_employee(
         'goals': scored,
         'strategicCoverage': _coverage(assessed, items),
         'strategicNarrative': _narrative(assessed, coherence),
-        'recommendations': _next_steps(assessed),
+        'recommendations': next_steps(assessed),
         'weightBasis': 'weighted' if weights else 'equal',
         'unassessedGoals': len(scored) - len(assessed),
         'notes': notes,
@@ -196,7 +200,7 @@ def _narrative(goals, coherence) -> Dict[str, str]:
     alignment = (
         f"Of {plural(total, 'goal')}, {by_strength['direct']} would move a named KPI or priority, "
         f"{plural(by_strength['partial'], 'sits', 'sit')} in the same area without saying how, "
-        f"and {plural(by_strength['none'], 'has', 'have')} no link we could find."
+        f"and {plural(by_strength['none'], 'has', 'have')} no link in the wording."
     )
     gaps = [f"{plural(n, 'goal')} {label}" for c, label in (
         ('outcome', 'without a stated result'), ('measurable', 'without a target number'),
@@ -208,13 +212,15 @@ def _narrative(goals, coherence) -> Dict[str, str]:
     return {'alignmentNarrative': alignment, 'rigorNarrative': rigor, 'orphanCheck': orphan}
 
 
-def _next_steps(goals) -> List[str]:
+def next_steps(goals) -> List[str]:
     steps = []
-    unlinked = [g['goalId'] for g in goals if not g['links']]
+    unlinked = [g['goalId'] for g in goals if not g['links'] and not g['reachesUnsaid']]
+    unsaid = [g for g in goals if g['reachesUnsaid']]
     activity = [g['goalId'] for g in goals if g['links'] and not g['criteria']['outcome']['met']]
     undated = [g['goalId'] for g in goals if not g['criteria']['timeBound']['met']]
     if unlinked:
         steps.append(f"{', '.join(unlinked)}: agree which KPI or priority this supports, or whether to drop it.")
+    steps += [f"{g['goalId']}: say in the goal itself how it helps {g['reachesUnsaid']}." for g in unsaid]
     if activity:
         steps.append(f"{', '.join(activity)}: say what result the activity should produce, with a number.")
     if undated:

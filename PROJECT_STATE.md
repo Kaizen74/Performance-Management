@@ -5,8 +5,8 @@ anyone's memory disagree, this file wins.
 
 - **Last updated:** 2027-01-01
 - **Branch:** `claude/build-sgaa-app-01D4Ve5ACzbQiBeJk4yqcvfZ`
-- **Status:** Phase 1 is built. It is ready to trial with practice data on one
-  computer. It is not ready for real decisions or for sharing on a network.
+- **Status:** Phases 1, 2 and 3 are built. The app is ready to trial with practice data. Before
+  real goals or sharing on a network, see "Deployment notes" in the README.
 - **Checks:** run `./run_checks.sh`. All steps were green at the last update.
 
 ---
@@ -16,7 +16,8 @@ anyone's memory disagree, this file wins.
 You upload your strategy or scorecard and a spreadsheet of employee goals. For each
 goal the app names the KPI or priority it supports and quotes the words that show it,
 or says "No link found". Fixed rules turn that into scores. You can export everything
-to Excel and PDF, and compare the app with two HR raters.
+to Excel and PDF, and compare the app with two HR raters. The Line of Sight page follows
+each goal up to the strategy and shows who owns each KPI.
 
 See [README.md](README.md) for how to run it and how scoring works.
 
@@ -52,34 +53,68 @@ new work — never build on a broken base.
 
 ---
 
+## Phase 2: how goals connect
+
+| Area | What changed |
+|---|---|
+| **Cascade** | Seven optional template columns record the goal or KPI above, the person's part, partners, the reason and a guardrail. Old files still work. |
+| **Translation check** | Every step up is labelled Translated, Copied down, Drifted or Unlinked, with the reason. |
+| **Owners and partners** | KPIs with no owner or several are listed. Shared work counts only when both sides confirm it. |
+| **Round trip** | The app returns the analysed goals with IDs and likely KPIs filled in, ready to complete and upload. |
+| **Reports** | Three new Excel sheets and a PDF section. |
+| **Alignment of screens and server** | `tests/test_frontend_contract.py` fails if either side changes alone. |
+| **Fixed on the way** | Codes lost leading zeros. The PDF showed suggestions for the first five people only. |
+
+---
+
+## Phase 3: practical, and ready for more people
+
+| Area | What changed |
+|---|---|
+| **Coaching** | Questions replace app-written wording. People write their own and check it. |
+| **Team reviews** | Managers see what to ask and record keep, change or drop. No scores. |
+| **Team card** | One printed A4 page of shared goals for frontline teams, in any language. |
+| **Quarterly check** | Save a check, carry decisions into the next file, and see what moved. |
+| **Access** | Logins, separate workspaces, and a manager role limited to their own team. |
+| **Volume** | Analyses run in the background. They can be stopped, continued and survive a restart. |
+| **Fairness** | The ranked list and the bands for people are gone. |
+
+---
+
 ## Not verified yet
 
 1. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
    goals with a real key before a large run.
 2. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
-   Until then, treat scores as a first look.
+   Until then, treat scores as a first look. The same goes for the line-of-sight labels,
+   which HR raters have not checked either.
+3. **How long Claude takes for a large group.** The background run was tested with the
+   built-in checker. Claude will be much slower.
+4. **Real managers and frontline teams.** Nobody has tried the review page or the card yet.
 
 ---
 
 ## Known limitations
 
-1. **One person at a time.** Uploads live in memory in `backend/api/routes.py`. A
-   second person's upload replaces the first. There are no logins.
-2. **Large files run in one go.** There is no queue, so the browser tab must stay open.
+1. **No single sign-on and no access log.** Accounts live in the app, and it does not record
+   who looked at what.
+2. **One copy of the backend.** Running two would mix up their data.
 3. **The built-in checker matches words.** English only. It misses links that are
    worded differently, and keywords in the scorecard help it most.
 4. **PDF reports use a Latin font.** Names or goals in scripts such as Chinese do not
    print correctly in the PDF. Excel is fine.
-5. **No frontend unit tests.** The screens are covered by type checking, a production
-   build and a manual walk-through.
+5. **No frontend unit tests.** The screens are covered by type checking, the contract
+   test, a production build and a scripted browser walk-through.
+6. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
+   otherwise identical long sentence, can still be called a copy.
 
 ---
 
 ## Next
 
-Not started. Each needs the owner's go-ahead.
+Every approved phase is built. The next steps are for people rather than code:
 
-- **Phase 2:** record how goals cascade (own, contribute, monitor), and shared goals
-  between teams.
-- **Phase 3:** coaching prompts, manager and frontline versions, quarterly recheck,
-  logins, separate workspaces, background runs, and removing the ranked employee list.
+- Have two HR partners rate about 150 anonymised goals.
+- Try a small group with a real Claude key.
+- Let two or three managers and one frontline team try their pages, and say what to change.
+- Get the legal and data-protection review before real goals go in.

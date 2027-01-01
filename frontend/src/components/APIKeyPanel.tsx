@@ -1,5 +1,6 @@
 import { useState, useEffect, FormEvent } from 'react';
 import { useAnalysis, ClaudeModel } from '../contexts/AnalysisContext';
+import { api, message } from '../lib/api';
 
 type Reader = 'claude' | 'builtin';
 
@@ -10,7 +11,7 @@ const READERS: Array<{ id: Reader; title: string; points: string[] }> = [
     points: [
       'Reads for meaning, in any language',
       'Needs an Anthropic API key, which is charged per use',
-      'Strategy and goal text go to Anthropic. Employee names do not, unless a goal mentions one. Job title and department go only when you ask for suggestions.',
+      'Strategy and goal text go to Anthropic, including any reasons given in the "It moves because" column. Employee names do not, unless a goal mentions one. Job title and department go only when you ask for coaching questions.',
     ],
   },
   {
@@ -25,7 +26,7 @@ const READERS: Array<{ id: Reader; title: string; points: string[] }> = [
 ];
 
 export function APIKeyPanel() {
-  const { apiKey, model, setReader, setCurrentStep } = useAnalysis();
+  const { apiKey, model, setReader } = useAnalysis();
   const [choice, setChoice] = useState<Reader>('claude');
   const [inputKey, setInputKey] = useState(apiKey);
   const [models, setModels] = useState<ClaudeModel[]>(model ? [model] : []);
@@ -34,13 +35,12 @@ export function APIKeyPanel() {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/models')
-      .then((response) => response.json())
-      .then((data: { models: ClaudeModel[] }) => {
+    api<{ models: ClaudeModel[] }>('/models')
+      .then((data) => {
         setModels(data.models);
         setModelId((current) => current || data.models[0].id);
       })
-      .catch(() => setProblem('The app server did not respond. Check that the backend is running.'));
+      .catch((error) => setProblem(message(error)));
   }, []);
 
   const key = choice === 'claude' ? inputKey.trim() : '';
@@ -52,20 +52,16 @@ export function APIKeyPanel() {
     setChecking(true);
     setProblem(null);
     try {
-      const response = await fetch('/api/test-connection', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: key, model: key ? modelId : undefined }),
+      const result = await api<{ connected: boolean; message: string }>('/test-connection', {
+        method: 'POST', json: { apiKey: key, model: key ? modelId : undefined },
       });
-      const result = response.ok ? await response.json() : null;
-      if (result?.connected) {
+      if (result.connected) {
         setReader(key, key ? models.find((m) => m.id === modelId) ?? null : null);
-        setCurrentStep('uploadStrategy');
         return;
       }
-      setProblem(result?.message || 'The app server did not respond. Check that the backend is running.');
-    } catch {
-      setProblem('The app server did not respond. Check that the backend is running.');
+      setProblem(result.message);
+    } catch (error) {
+      setProblem(message(error));
     }
     setChecking(false);
   };

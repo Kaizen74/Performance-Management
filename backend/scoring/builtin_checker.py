@@ -70,7 +70,7 @@ class BuiltInChecker:
         return {
             'goalId': goal['goalId'],
             'readable': True,
-            'links': self._links(text, items, weights, bool(outcome)),
+            'links': self._links(text, items, weights, bool(outcome), goal.get('claimed', False)),
             'criteria': {
                 'specific': specific,
                 'measurable': {'met': bool(target), 'quote': target or '',
@@ -156,13 +156,13 @@ class BuiltInChecker:
         total = max(len(items), 1)
         return {t: math.log(1 + total / n) / math.log(1 + total) for t, n in counts.items()}
 
-    def _links(self, text: str, items: List[StrategyItem], weights: Dict[str, float], outcome: bool) -> List[Dict[str, Any]]:
+    def _links(self, text: str, items: List[StrategyItem], weights: Dict[str, float], outcome: bool, claimed: bool) -> List[Dict[str, Any]]:
         goal_concepts = concepts_in(text)
         goal_terms = distinctive_terms(text)
         goal_tokens = tokenize(text)
         scored = []
         for item in items:
-            evidence = self._compare(text, goal_concepts, goal_terms, goal_tokens, item, weights)
+            evidence = self._compare(text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed)
             if evidence:
                 scored.append(evidence)
         if not scored:
@@ -186,7 +186,7 @@ class BuiltInChecker:
             })
         return links
 
-    def _compare(self, text, goal_concepts, goal_terms, goal_tokens, item, weights):
+    def _compare(self, text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed):
         """Score one goal against one strategy item, or return None if nothing real is shared."""
         source = item.full_text
         item_concepts = {}
@@ -228,8 +228,9 @@ class BuiltInChecker:
         item_terms = distinctive_terms(source)
         common = [t for t in goal_terms if t in item_terms and t not in used]
         # One ordinary word in common is a coincidence; two, or one alongside a
-        # shared concept, is a connection.
-        if common and (shared or len(common) >= 2):
+        # shared concept, is a connection. One is enough to back up a link that the
+        # goal's owner has already stated.
+        if common and (shared or claimed or len(common) >= 2):
             for term in common:
                 score += 1.5 * weights.get(term, 1)
                 spans.append((goal_terms[term].start, goal_terms[term].end))

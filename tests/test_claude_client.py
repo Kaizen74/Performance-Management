@@ -20,7 +20,6 @@ from fastapi.testclient import TestClient
 
 from analyzers import AlignmentAnalyzer, ClaudeClient, ClaudeError, StrategySynthesizer
 from analyzers.claude_client import MODELS, available_models
-from api import routes
 from main import app
 
 KEY = 'sk-ant-test'
@@ -244,14 +243,14 @@ class TestThroughTheApp:
     """The same, through the routes the screens use."""
 
     @pytest.fixture()
-    def client(self, server):
+    def client(self, server, workspace):
         with TestClient(app) as client:
             client.post('/api/reset')
-            routes.document_store['s'] = {
+            workspace.documents['s'] = {
                 'documentId': 's', 'documentType': 'strategy', 'fileName': 's',
                 'extractedText': 'Lost-time injury rate below 0.8. Grow revenue by 8%.'}
             for name in ('A', 'B'):
-                routes.document_store[name] = {
+                workspace.documents[name] = {
                     **goals_document('Cut injuries from 12 to 8 by 2027', name=name), 'documentId': name, 'documentType': 'goals'}
             yield client
             client.post('/api/reset')
@@ -267,7 +266,7 @@ class TestThroughTheApp:
         analyses = response.json()['analyses']
         assert [a['overallAlignmentScore'] for a in analyses] == [100, 100]
         assert {a['scoring']['model'] for a in analyses} == {model}
-        for path, reply in ((f"/api/recommendations/{analyses[0]['documentId']}", {'suggestions': []}),
+        for path, reply in ((f"/api/coaching/{analyses[0]['documentId']}", {'goals': []}),
                             ('/api/recommendations/portfolio', {
                                 'overallHealth': '', 'narrative': '', 'keyThemes': [], 'strategicGaps': [],
                                 'systemicRecommendations': [], 'priorityActions': []})):
@@ -275,11 +274,49 @@ class TestThroughTheApp:
             assert client.post(path, json=choice).status_code == 200
         assert {r['model'] for r in server.requests} == {model}
 
-    def test_failure_is_an_error_not_a_page_of_zeros(self, server, client):
+    def test_failure_is_an_error_not_a_page_of_zeros(self, server, client, workspace):
         """A rejected key used to come back as "success" with every score at zero."""
         server.reply = STRATEGY_REPLY
         client.post('/api/analyze/strategy', json={'api_key': KEY})
         response = client.post('/api/analyze/goals', json={'api_key': 'sk-ant-wrong'})
         assert response.status_code == 502
         assert 'rejected this API key' in response.json()['detail']
-        assert not routes.analysis_store
+        assert not workspace.analyses
+
+
+def test_line_of_sight_with_claude(server):
+    """Each step between goals is put to Claude, and its quotes are checked like any other."""
+    def reply(body):
+        items = json.loads(body['system'][1]['text'].split('\n', 1)[1].rsplit('\n', 1)[0])
+        goals = json.loads(body['messages'][0]['content'].split('\n', 1)[1].rsplit('\n', 1)[0])
+        met = {'met': True, 'quote': ''}
+        quotes = {'Halve': 'forklift injuries', 'Paint': 'this will surely cut injuries'}  # the second is made up
+        return {'goals': [{
+            'goalId': g['goalId'],
+            'links': [{'itemId': i['id'], 'strength': 'direct', 'goalQuote': quotes.get(g['text'].split()[0], 'injury'),
+                       'strategyQuote': 'injury', 'reason': 'Fewer injuries.'} for i in items],
+            'criteria': {c: {**met, 'quote': g['text'].split()[0]} for c in ('specific', 'outcome')} | {
+                'measurable': {**met, 'quote': '2027'}, 'timeBound': {**met, 'quote': '2027'}},
+        } for g in goals]}
+
+    server.reply = reply
+    analyzer = AlignmentAnalyzer(FRAMEWORK, claude_client=ClaudeClient(api_key=KEY))
+    people = {'Ana Boss': ('Cut the injury rate to 0.7 by June 2027', {'code': '101', 'parent': 'P1', 'role': 'Own'}),
+              'Ben Good': ('Halve forklift injuries by June 2027', {'parent': '101'}),
+              'Cai Vague': ('Paint the canteen by June 2027', {'parent': '101'})}
+    analyses = analyzer.analyze_batch([{
+        'fileName': 'x', 'extractedText': 'x', 'employeeMetadata': {
+            'employeeName': name, 'manager': 'Ana Boss', 'goalsWithWeights': [{'goalText': text, 'cascade': given}]},
+    } for name, (text, given) in people.items()])
+    before = len(server.requests)
+    cascade = analyzer.get_cascade(analyses)
+    labels = {g['owner']: g['label'] for g in cascade['goals']}
+    assert labels == {'Ana Boss': 'translated', 'Ben Good': 'translated', 'Cai Vague': 'drifted'}
+    assert cascade['problem'] is None
+    assert len(server.requests) - before == 2  # one call per set of parents, not one per goal
+    sent = json.dumps(server.requests)
+    assert not any(name in sent for name in people)
+
+    server.models.clear()  # Claude stops answering: the scores stay and the page says why
+    cascade = analyzer.get_cascade(analyses)
+    assert cascade['problem'] and cascade['summary']['labels']['not_checked'] == 3

@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 
 from scoring.rubric import plural
 
-from .notes import ADVISORY, how_scored
+from .notes import ADVISORY, KPI_LABELS, LINK_LABELS, STEP_LABELS, how_scored, link_counts
 
 
 def _text(value: Any, limit: int = 0) -> str:
@@ -59,7 +59,8 @@ class PDFExportEngine:
         self,
         strategic_framework: Dict[str, Any],
         analysis_results: List[Dict[str, Any]],
-        recommendations: Optional[Dict[str, Dict[str, Any]]] = None
+        coaching: Optional[Dict[str, Dict[str, Any]]] = None,
+        cascade: Optional[Dict[str, Any]] = None
     ):
         """
         Initialize the PDF export engine.
@@ -67,11 +68,12 @@ class PDFExportEngine:
         Args:
             strategic_framework: Strategic framework from StrategySynthesizer
             analysis_results: List of document analysis results
-            recommendations: Optional dict mapping documentId to recommendations
+            coaching: questions for each person, by document ID
         """
         self.framework = strategic_framework
         self.results = analysis_results
-        self.recommendations = recommendations or {}
+        self.coaching = coaching or {}
+        self.cascade = cascade
         self.styles = getSampleStyleSheet()
         self._setup_styles()
 
@@ -160,10 +162,14 @@ class PDFExportEngine:
         # Portfolio Strategic Analysis (Coherence)
         story.extend(self._create_portfolio_strategic_analysis())
 
-        # Recommendations overview
-        if self.recommendations:
+        # Line of sight
+        if self.cascade:
             story.append(PageBreak())
-            story.extend(self._create_recommendations_section())
+            story.extend(self._create_line_of_sight_section())
+
+        if any(s['goals'] for s in self.coaching.values()):
+            story.append(PageBreak())
+            story.extend(self._create_coaching_section())
 
         doc.build(story)
         return output_path
@@ -248,44 +254,19 @@ class PDFExportEngine:
 
         elements.append(Spacer(1, 0.3*inch))
 
-        # Tier distribution
-        elements.append(Paragraph("Tier Distribution", self.styles['SubSection']))
-
-        tier_counts = {'High': 0, 'Moderate': 0, 'Low': 0}
-        for result in valid_results:
-            alignment = result.get('overallAlignmentScore', 0)
-            quality = result.get('overallQualityScore', 0)
-            composite = (alignment * 0.6) + (quality * 0.4)
-            if composite >= 80:
-                tier_counts['High'] += 1
-            elif composite >= 50:
-                tier_counts['Moderate'] += 1
-            else:
-                tier_counts['Low'] += 1
-
-        tier_data = [['Tier', 'Count', 'Description']]
-        tier_colors_map = {
-            'High': (self.COLORS['high'], 'Strong Strategic Fit'),
-            'Moderate': (self.COLORS['moderate'], 'Partial Alignment'),
-            'Low': (self.COLORS['low'], 'Requires Revision')
-        }
-
-        for tier, count in tier_counts.items():
-            tier_data.append([tier, str(count), tier_colors_map[tier][1]])
-
-        tier_table = Table(tier_data, colWidths=[1.5*inch, 1*inch, 3*inch])
-        tier_table.setStyle(TableStyle([
+        elements.append(Paragraph("Goals by Link to the Strategy", self.styles['SubSection']))
+        link_table = Table([['Link', 'Goals'], *([label, str(count)] for label, count in link_counts(self.results).items())],
+                           colWidths=[3*inch, 1*inch])
+        link_table.setStyle(TableStyle([
             ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
             ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
             ('FONTSIZE', (0, 0), (-1, -1), 10),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
             ('TOPPADDING', (0, 0), (-1, -1), 8),
             ('GRID', (0, 0), (-1, -1), 1, colors.gray),
         ]))
-        elements.append(tier_table)
-
+        elements.append(link_table)
         elements.append(Spacer(1, 0.3*inch))
 
         # Key findings
@@ -341,32 +322,18 @@ class PDFExportEngine:
         """Create detailed analysis results section."""
         elements = []
 
-        elements.append(Paragraph("Individual Analysis Results", self.styles['SectionHeader']))
+        elements.append(Paragraph("Goals by Person", self.styles['SectionHeader']))
+        elements.append(Paragraph('Listed by name. This is not a ranking, and no scores are shown.', self.styles['SmallText']))
 
-        # Summary table
-        table_data = [['Employee', 'Alignment', 'Goal Quality', 'Band']]
-
-        for result in self.results:
-            if 'error' in result:
-                continue
-
-            metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
-            name = metadata.get('employeeName', result.get('fileName', 'Unknown'))[:25]
-            alignment = result.get('overallAlignmentScore', 0)
-            quality = result.get('overallQualityScore', 0)
-            composite = (alignment * 0.6) + (quality * 0.4)
-
-            if composite >= 80:
-                tier = 'High'
-            elif composite >= 50:
-                tier = 'Moderate'
-            else:
-                tier = 'Low'
-
-            table_data.append([name, str(alignment), str(quality), tier])
+        table_data = [['Employee', 'Goals', *LINK_LABELS.values()]]
+        people = [r for r in self.results if 'error' not in r]
+        person = lambda r: ((r.get('employeeContext') or {}).get('employeeName') or r.get('fileName', 'Unknown'))
+        for result in sorted(people, key=lambda r: person(r).lower()):
+            counts = link_counts([result])
+            table_data.append([person(result)[:30], str(len(result.get('goals', []))), *map(str, counts.values())])
 
         if len(table_data) > 1:
-            summary_table = Table(table_data, colWidths=[3*inch, 1.2*inch, 1.2*inch, 1.2*inch])
+            summary_table = Table(table_data, colWidths=[2.4*inch, 0.8*inch, 1.3*inch, 1.2*inch, 1.1*inch])
             summary_table.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']),
                 ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -553,7 +520,7 @@ class PDFExportEngine:
         summary = (
             f"{portfolio_coherence['total_strategic_drivers']} of {total_goals} goals ({strategic_pct}%) are linked to the "
             f"strategy and state a result. {plural(portfolio_coherence['total_busy_work'], 'is', 'are')} linked but without a result, "
-            f"{plural(portfolio_coherence['total_rogue_projects'], 'states', 'state')} a result with no link we could find, and "
+            f"{plural(portfolio_coherence['total_rogue_projects'], 'states', 'state')} a result with no link in the wording, and "
             f"{plural(portfolio_coherence['total_distractions'], 'has', 'have')} neither."
         )
 
@@ -565,8 +532,12 @@ class PDFExportEngine:
 
         actions = []
         if portfolio_coherence['total_busy_work'] > 0:
-            actions.append(f"Ask what result is expected from {plural(portfolio_coherence['total_busy_work'], 'goal')} that only name an activity")
-        unlinked = portfolio_coherence['total_rogue_projects'] + portfolio_coherence['total_distractions']
+            actions.append(f"Ask what result is expected from {plural(portfolio_coherence['total_busy_work'], 'goal that only names', 'goals that only name')} an activity")
+        scored = [g for a in self.results for g in a.get('goals', []) if g.get('assessed')]
+        unsaid = sum(bool(g.get('reachesUnsaid')) for g in scored)
+        unlinked = portfolio_coherence['total_rogue_projects'] + portfolio_coherence['total_distractions'] - unsaid
+        if unsaid > 0:
+            actions.append(f"Reword {plural(unsaid, 'goal')} so that the link to a KPI shows in the goal itself")
         if unlinked > 0:
             actions.append(f"Agree which KPI or priority {plural(unlinked, 'unlinked goal supports', 'unlinked goals support')}, or whether to drop them")
         if not actions:
@@ -577,43 +548,57 @@ class PDFExportEngine:
 
         return elements
 
-    def _create_recommendations_section(self) -> List:
-        """Create recommendations overview section."""
-        elements = []
+    def _create_line_of_sight_section(self) -> List:
+        """How goals connect to each other and up to the strategy."""
+        body, small, heading = self.styles['CustomBodyText'], self.styles['SmallText'], self.styles['SubSection']
+        summary = self.cascade['summary']
+        grid = [
+            ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'), ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('GRID', (0, 0), (-1, -1), 0.5, colors.gray),
+        ]
+        cell = ParagraphStyle('Cell', parent=self.styles['Normal'], fontSize=9, leading=11)
+        elements = [
+            Paragraph('Line of Sight', self.styles['SectionHeader']),
+            Paragraph(f"{summary['reachStrategy']} of {plural(summary['goals'], 'goal')} reach a KPI or priority with every "
+                      'step shown.', body),
+            Paragraph('How goals were passed on', heading),
+            Table([['Step up', 'Goals']] + [[STEP_LABELS[l], str(n)] for l, n in summary['labels'].items()],
+                  colWidths=[3*inch, 1*inch], style=TableStyle(grid)),
+            Paragraph('Who owns each KPI', heading),
+        ]
+        rows = [['KPI or priority', 'Status', 'Owner', 'Others']]
+        for kpi in self.cascade['kpis']:
+            others = kpi['contributors'] + kpi['monitors'] + kpi['roleNotStated']
+            rows.append([Paragraph(_text(text), cell) for text in (
+                f"{kpi['id']}: {kpi['text']}", KPI_LABELS[kpi['status']], ', '.join(kpi['owners']),
+                ', '.join(others[:4]) + (f' and {len(others) - 4} more' if len(others) > 4 else ''))])
+        elements.append(Table(rows, colWidths=[2.9*inch, 1.3*inch, 1.3*inch, 1.5*inch], repeatRows=1, style=TableStyle(grid)))
+        waiting = [p for p in self.cascade['partnerships'] if p['status'] == 'one_sided']
+        if waiting:
+            elements.append(Paragraph('Shared work not yet confirmed', heading))
+            elements.extend(Paragraph(f"- {_text(p['to'])} has not listed {_text(p['from'])} in return.", body) for p in waiting[:10])
+            if len(waiting) > 10:
+                elements.append(Paragraph(f'... and {len(waiting) - 10} more. The Excel export has the full list.', small))
+        return elements
 
-        elements.append(Paragraph("Recommendations Overview", self.styles['SectionHeader']))
-
-        elements.append(Paragraph(
-            "Suggested starting points for a conversation between manager and employee. Blanks in [brackets] are for them to fill in.",
-            self.styles['CustomBodyText']
-        ))
-
-        for result in self.results[:5]:  # Show first 5 employees
-            if 'error' in result:
-                continue
-
-            doc_id = result.get('documentId', '')
-            doc_recs = self.recommendations.get(doc_id, {}).get('recommendations', [])
-
-            if not doc_recs:
-                continue
-
-            metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
-            name = metadata.get('employeeName', result.get('fileName', 'Unknown'))
-
+    def _create_coaching_section(self) -> List:
+        """Questions for the first conversations. The app never writes the goal."""
+        names = {r.get('documentId'): (r.get('employeeContext') or {}).get('employeeName') or r.get('fileName', 'Unknown')
+                 for r in self.results if 'error' not in r}
+        elements = [
+            Paragraph("Questions for the Conversation", self.styles['SectionHeader']),
+            Paragraph("The person who does the work writes the goal. These questions help them find what is missing.",
+                      self.styles['CustomBodyText']),
+        ]
+        sets = [(names[key], s['goals']) for key, s in self.coaching.items() if key in names and s['goals']]
+        for name, goals in sets[:5]:
             elements.append(Paragraph(f"<b>{_text(name)}</b>", self.styles['SubSection']))
-
-            for rec in doc_recs[:2]:  # Show first 2 recommendations per person
-                elements.append(Paragraph(
-                    f"- {_text(rec.get('suggestedWording'))}", self.styles['CustomBodyText']
-                ))
-
-        elements.append(Spacer(1, 0.3*inch))
-        elements.append(Paragraph(
-            "For complete recommendations, please refer to the Excel export.",
-            self.styles['SmallText']
-        ))
-
+            for goal in goals[:2]:
+                elements.append(Paragraph(_text(goal['goalText']), self.styles['CustomBodyText']))
+                elements += [Paragraph(f'- {_text(q)}', self.styles['SmallText']) for q in goal['questions']]
+        if len(sets) > 5 or any(len(goals) > 2 for _, goals in sets):
+            elements.append(Paragraph("The Excel report has the questions for every goal.", self.styles['SmallText']))
         return elements
 
     def _generate_key_findings(self) -> List[str]:
@@ -633,13 +618,9 @@ class PDFExportEngine:
         else:
             findings.append(f"Few goals link to the strategy (average alignment {avg_alignment:.0f} out of 100)")
 
-        # Tier distribution insight
-        low_count = sum(
-            1 for r in valid_results
-            if (r.get('overallAlignmentScore', 0) * 0.6 + r.get('overallQualityScore', 0) * 0.4) < 50
-        )
-        if low_count > 0:
-            findings.append(f"{low_count} of {len(valid_results)} people have goals that need rework")
+        unlinked = link_counts(valid_results)['No link found']
+        if unlinked:
+            findings.append(f"{plural(unlinked, 'goal has', 'goals have')} no link to the strategy in the wording")
 
         # Coverage gaps
         objective_coverage = self._calculate_objective_coverage()
@@ -682,7 +663,7 @@ class PDFExportEngine:
 def generate_pdf_export(
     strategic_framework: Dict[str, Any],
     analysis_results: List[Dict[str, Any]],
-    recommendations: Optional[Dict[str, Dict[str, Any]]] = None,
+    coaching: Optional[Dict[str, Dict[str, Any]]] = None,
     output_path: Optional[str] = None
 ) -> str:
     """
@@ -691,7 +672,7 @@ def generate_pdf_export(
     Args:
         strategic_framework: Strategic framework data
         analysis_results: List of analysis results
-        recommendations: Optional recommendations dict
+        coaching: questions for each person, by document ID
         output_path: Optional output path (defaults to temp file)
 
     Returns:
@@ -701,5 +682,5 @@ def generate_pdf_export(
         import tempfile
         output_path = tempfile.mktemp(suffix='.pdf')
 
-    engine = PDFExportEngine(strategic_framework, analysis_results, recommendations)
+    engine = PDFExportEngine(strategic_framework, analysis_results, coaching)
     return engine.generate_report(output_path)

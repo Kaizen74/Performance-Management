@@ -66,3 +66,31 @@ backend/session/*.json
 
 # Real goals, scorecards and strategy decks. Never commit these.
 /private/
+
+# Real goals and strategy files. This repository is public, so none may be added.
+# tests/test_no_private_files.py checks the same list.
+*.xlsx
+*.xlsm
+*.xlsb
+*.xls
+*.csv
+*.tsv
+*.ods
+*.numbers
+*.pdf
+*.docx
+*.doc
+*.odt
+*.rtf
+*.pptx
+*.ppt
+*.odp
+*.key
+*.db
+*.db-*
+/data/
+# The made-up files the tests use
+!/tests/fixtures/mock_employee_goals.docx
+!/tests/fixtures/mock_kpi_tracker.xlsx
+!/tests/fixtures/mock_strategy_doc.pdf
+!/tests/fixtures/mock_strategy_presentation.pptx

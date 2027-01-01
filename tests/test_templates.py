@@ -63,18 +63,30 @@ def test_example_files_run_from_start_to_finish(client):
     assert sum(len(a['goals']) for a in analyses) == len(GOALS_EXAMPLE)
 
 
-def test_example_comments_match_the_scores(client):
+def test_example_comments_match_the_results(client):
     """The example tells people what is strong and weak. The app has to agree."""
     for kind in ('strategy', 'goals'):
         upload(client, kind, download(client, kind, example=True))
     _, analyses = analyse(client)
-    scored = {g['goalText']: g for a in analyses for g in a['goals']}
-    expected = {'Strong': 'direct', 'Partly': 'partial', 'Weak': 'none', 'Has': 'none'}
+    cascade = client.get('/api/cascade').json()
+    scored = {(a['employeeContext']['employeeName'], g['goalText']): g for a in analyses for g in a['goals']}
+    placed = {g['code']: g for g in cascade['goals']}
+    expected = {'Strong': 'translated', 'Copied': 'copied', 'Drifted': 'drifted', 'Weak': 'unlinked', 'Has': 'unlinked'}
     for row in GOALS_EXAMPLE:
-        goal, comment = scored[row[4]], row[6]
-        assert goal['linkStrength'] == expected[comment.split()[0].strip('.')], row[4]
-        if comment.startswith('Strong'):
-            assert goal['alignedObjectives'] == [comment.split('KPI ')[1][:2]] and goal['qualityScore'] == 100
+        person, text, code, comment = row[0], row[4], row[6], row[-1]
+        goal, step = scored[person, text], placed[code]
+        assert step['label'] == expected[comment.replace(',', '.').split()[0].strip('.')], code
+        if step['label'] == 'unlinked':
+            assert goal['linkStrength'] == 'none', code
+        if 'Owns KPI' in comment:
+            assert step['trail'][0]['id'] == comment.split('KPI ')[1][:2] and goal['qualityScore'] == 100
+    # The particular things the comments point out
+    assert placed['107']['explainedByOwner'] is True
+    assert {k['id']: k['status'] for k in cascade['kpis']}['P2'] == 'no_owner'
+    assert [(p['from'], p['to'], p['status']) for p in cascade['partnerships']] == [
+        ('E004', 'E002', 'one_sided'), ('E001', 'E002', 'confirmed')]
+    assert [g['code'] for g in cascade['goals'] if g['guardrailAdvice']] == ['112']
+    assert cascade['issues'] == []
 
 
 def test_completed_blank_templates_are_read(client):
