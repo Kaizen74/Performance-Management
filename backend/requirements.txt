@@ -13,3 +13,4 @@ python-multipart==0.0.37
 python-pptx==1.0.2
 reportlab==5.2.0          # writes the PDF report
 uvicorn==0.58.0
+xlrd==2.0.2               # reads .xls files from older versions of Excel

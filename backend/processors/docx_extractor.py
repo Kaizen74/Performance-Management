@@ -9,6 +9,8 @@ import subprocess
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 
+from .tables import plain_tables
+
 
 @dataclass
 class Section:
@@ -98,6 +100,11 @@ class DOCXExtractor:
             # Convert markdown to plain text for full text
             plain_text = self._markdown_to_plain(markdown_text)
 
+            # Pandoc leaves out the document's title, which often says whose strategy it is
+            titles, tables = self._titles_and_tables(file_path)
+            missing = [t for t in titles if t not in plain_text[:1000]]
+            plain_text = '\n\n'.join([*missing, plain_text]).strip()
+
             # Estimate page count (roughly 500 words per page)
             word_count = len(plain_text.split())
             estimated_pages = max(1, word_count // 500)
@@ -105,6 +112,7 @@ class DOCXExtractor:
             return {
                 'extractedText': plain_text,
                 'structuredSections': [asdict(s) for s in sections],
+                'tables': tables,
                 'metadata': {
                     'pageCount': estimated_pages,
                     'wordCount': word_count,
@@ -116,6 +124,21 @@ class DOCXExtractor:
             raise ValueError(f"Pandoc timed out processing: {file_path}")
         except Exception as e:
             raise ValueError(f"Failed to extract DOCX with pandoc: {str(e)}")
+
+    def _titles_and_tables(self, file_path: str) -> tuple:
+        """The title lines and the tables, which pandoc leaves out or flattens."""
+        try:
+            import docx
+            doc = docx.Document(file_path)
+            titles = [p.text.strip() for p in doc.paragraphs
+                      if p.text.strip() and p.style is not None and p.style.name in ('Title', 'Subtitle')]
+            return titles, self._read_tables(doc)
+        except Exception:
+            return [], []  # pandoc already has the words; these only add to them
+
+    @staticmethod
+    def _read_tables(doc) -> List[Dict[str, Any]]:
+        return plain_tables([[cell.text for cell in row.cells] for row in table.rows] for table in doc.tables)
 
     def _extract_with_python_docx(self, file_path: str) -> Dict[str, Any]:
         """
@@ -186,6 +209,7 @@ class DOCXExtractor:
             return {
                 'extractedText': full_text,
                 'structuredSections': [asdict(s) for s in sections],
+                'tables': self._read_tables(doc),
                 'metadata': {
                     'pageCount': max(1, word_count // 500),
                     'wordCount': word_count,

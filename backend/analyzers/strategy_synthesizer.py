@@ -42,8 +42,9 @@ def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Read KPIs or priorities from spreadsheet tables.
 
-    A sheet counts as a scorecard when it has a KPI / priority / objective column
-    and at least one of: perspective, target, weight, keywords.
+    A sheet, or a table in a document, counts as a scorecard when it has a KPI /
+    priority / objective column and at least one of: perspective, target, weight,
+    keywords. The headings may sit below a title row or two.
     """
     columns = {
         'name': r'^(kpis?|kpi or priority|kpi name|(strategic )?(priority|priorities|objectives?)|measure|goal)$',
@@ -57,18 +58,27 @@ def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for document in documents:
         for table in document.get('tables') or []:
             found: Dict[str, int] = {}
-            for i, header in enumerate(table['columns']):
-                for field, pattern in columns.items():
-                    if field not in found and re.search(pattern, header.strip().lower()):
-                        found[field] = i
-                        break
-            if 'name' not in found or not ({'perspective', 'target', 'weight', 'keywords'} & set(found)):
+            lines = [table['columns'], *table['rows']]
+            for start, headers in enumerate(lines[:4], 1):
+                found = {}
+                for i, header in enumerate(headers):
+                    for field, pattern in columns.items():
+                        if field not in found and re.search(pattern, header.strip().lower()):
+                            found[field] = i
+                            break
+                if 'name' in found and {'perspective', 'target', 'weight', 'keywords'} & set(found):
+                    break
+            else:
                 continue
-            for row in table['rows']:
-                cell = lambda field: row[found[field]].strip() if field in found else ''
-                if not cell('name'):
+            heading = ''
+            for row in lines[start:]:
+                cell = lambda field: row[found[field]].strip() if field in found and found[field] < len(row) else ''
+                # One perspective cell merged over several rows comes out filled in only once
+                heading = cell('perspective') or (heading if table.get('mergedCells') else '')
+                # "Priority: High" in an action plan is not the name of a priority
+                if re.fullmatch(r'|high|medium|low|[\d.%]+', cell('name').lower()):
                     continue
-                perspective = _named_perspective(cell('perspective')) or guess_perspective(cell('name'))
+                perspective = _named_perspective(heading) or guess_perspective(cell('name'))
                 code = cell('id')
                 if not code or code in used:
                     number = 1
@@ -83,6 +93,14 @@ def read_scorecard(documents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     'strategicThemes': [], 'weight': cell('weight') or None,
                 })
     return objectives
+
+
+def _says_the_same(text: str, row: Dict[str, Any]) -> bool:
+    """Whether a line read from the text is a row of the table again."""
+    words = lambda s: set(re.findall(r'[^\W_]+', s.lower())) - _ACTION - {'of', 'to', 'the', 'by', 'a', 'an', 'in', 'at', 'for', 'our'}
+    line, name = words(text), words(row['objective'])
+    everything = name | words(' '.join([*row['keyMeasures'], 'financial customer internal business process learning growth people kpi target']))
+    return bool(line) and (line <= everything or (len(name) > 2 and name <= line))
 
 
 def read_about(documents: List[Dict[str, Any]]) -> Dict[str, str]:
@@ -123,7 +141,11 @@ class StrategySynthesizer:
             raise ValueError(f"Maximum {self.MAX_DOCUMENTS} documents allowed")
 
         scorecard = read_scorecard(documents)
-        prose = [d for d in documents if not read_scorecard([d])]
+        # A spreadsheet is its tables. Other documents also have words around theirs,
+        # such as the title and the vision.
+        words = lambda d: (d.get('metadata') or {}).get('fileFormat') in ('docx', 'pptx', 'pdf')
+        prose = [d for d in documents if words(d) or not read_scorecard([d])]
+        in_words = read_scorecard([d for d in prose if words(d)])
         text = self._combine_documents(prose)
         framework = self.client.analyze_strategy(text) if prose else {
             'strategyScope': 'organization', 'scopeEntity': None,
@@ -133,6 +155,10 @@ class StrategySynthesizer:
             },
         }
         framework = self._validate_framework(framework)
+        for perspective in framework['strategicPerspectives'].values():
+            perspective['objectives'] = [
+                o for o in perspective['objectives'] if not any(_says_the_same(o['objective'], row) for row in in_words)
+            ]
         self._add_scorecard(framework, scorecard)
         self._add_about(framework, read_about(documents))
 
@@ -351,6 +377,16 @@ _PRIORITY_HEADING = re.compile(
 _OTHER_HEADING = re.compile(
     r'\b(vision|mission|purpose|values|culture|behaviou?rs|about|agenda|contents|introduction|background|overview|'
     r'risks?|appendix|next steps|summary|conclusion|glossary|history|contact|milestones|timeline)\b', re.I)
+# A heading that is only a perspective, such as "Financial" or "2. Customer perspective"
+_PERSPECTIVE_HEADING = re.compile(
+    r'^(?:\d{1,2}[.)]?\s+)?(?:'
+    r'(?P<financial>financials?(?: performance)?)|'
+    r'(?P<customer>customers?(?: (?:&|and) (?:markets?|stakeholders?))?)|'
+    r'(?P<internalProcess>internal (?:business )?process(?:es)?|process(?:es)?|operations|operational excellence)|'
+    r'(?P<learningGrowth>(?:organi[sz]ational )?learning (?:&|and) (?:growth|development)|'
+    r'organi[sz]ational capacity|people(?: (?:&|and) (?:culture|capability|organi[sz]ation))?)'
+    r')(?: (?:perspective|kpis?|objectives?|goals?|priorities|measures|targets))?(?: \(cont[a-z.\']*\))?$', re.I)
+_NEW_SLIDE = '\f'
 _ITEM = re.compile(r'^(\s*)(?:[-\u2022*\u25cb\u25cf\u25ba\u25aa\u2192]+|\d{1,2}[.)]|[a-zA-Z][.)])\s+(.+)$')
 _ACTION = set("""
 achieve improve increase reduce maintain deliver ensure drive develop build create implement establish enhance optimise
@@ -390,6 +426,9 @@ class BuiltInStrategyReader:
         """Undo line wrapping from PDFs, so each priority is one complete line."""
         lines: List[str] = []
         for raw in text.replace('\r', '').split('\n'):
+            if re.fullmatch(r'\s*<!--.*-->\s*', raw):
+                lines.append(_NEW_SLIDE)
+                continue
             line = raw.rstrip()
             previous = lines[-1] if lines else ''
             continues = (
@@ -418,16 +457,21 @@ class BuiltInStrategyReader:
             return 'other'
         return 'other' if looks_like_one and words <= 6 else None
 
+    def _perspective(self, line: str) -> Optional[str]:
+        """The perspective a heading names, if that is all the heading says."""
+        match = _PERSPECTIVE_HEADING.match(re.sub(r'\s+', ' ', line.strip().strip('#*:').strip()))
+        return match.lastgroup if match else None
+
     def _extract_objectives(self, text: str) -> List[Dict[str, Any]]:
         """Every item listed under a priorities heading; failing that, lines that read like objectives."""
-        found = self._listed_priorities(text) or self._loose_objectives(text)
+        found = self._listed_priorities(text) or [(line, None) for line in self._loose_objectives(text)]
         objectives, counters, seen = [], {p: 0 for p in PREFIX}, set()
-        for line in found:
+        for line, heading in found:
             line = re.sub(r'\s+', ' ', re.sub(r'[*_#|]+', ' ', line)).strip(' -;,')
             if line.lower() in seen or self._is_metadata_line(line) or len(line.split()) < 2:
                 continue
             seen.add(line.lower())
-            perspective = guess_perspective(line)
+            perspective = heading or guess_perspective(line)
             counters[perspective] += 1
             target = re.sub(r'^to\s+', '', BuiltInChecker()._target(line) or '')
             objectives.append({
@@ -436,18 +480,35 @@ class BuiltInStrategyReader:
             })
         return objectives[:self.MAX_OBJECTIVES]
 
-    def _listed_priorities(self, text: str) -> List[str]:
-        items: List[str] = []
-        active, indent = False, None
-        for line in text.split('\n'):
+    def _listed_priorities(self, text: str) -> List[Tuple[str, Optional[str]]]:
+        """Each listed item, with the perspective whose heading it sits under."""
+        items: List[Tuple[str, Optional[str]]] = []
+        active, indent, perspective = False, None, None
+        lines = text.split('\n')
+        # "Customer" or "People" alone can head any page. Headings count as a scorecard's
+        # when the document has several, one of them a name only scorecards use.
+        headings = {self._perspective(line): line.lower() for line in lines if self._perspective(line)}
+        scorecard = len(headings) > 1 and re.search(r'financial|internal|learning', ' '.join(headings.values()))
+        lists = sum(self._heading(line) == 'priority' for line in lines)
+        title = bulleted_only = in_table = False
+        for line in lines:
+            if line == _NEW_SLIDE and (perspective or in_table):
+                active = False  # the next slide has its own title, such as "Thank you"
             if not line.strip():
+                continue
+            if line.startswith('==='):
+                active, title = False, True
+                continue
+            # A document called "Strategic goals 2027" opens with an introduction, not a list
+            first, title = title, False
+            if scorecard and self._perspective(line):
+                active, indent, perspective, bulleted_only = True, None, self._perspective(line), False
                 continue
             heading = self._heading(line)
             if heading:
-                active, indent = heading == 'priority', None
+                active, indent, perspective = heading == 'priority', None, None
+                bulleted_only, in_table = first and lists > 1, line.lstrip().startswith('|')
                 continue
-            if line.strip().startswith('==='):
-                active = False
             if not active:
                 continue
             item = _ITEM.match(line)
@@ -455,11 +516,13 @@ class BuiltInStrategyReader:
                 depth = len(item.group(1))
                 indent = depth if indent is None else indent
                 if depth > indent and items:
-                    items[-1] = f'{items[-1]}; {item.group(2).strip()}'[:300]
+                    items[-1] = (f'{items[-1][0]}; {item.group(2).strip()}'[:300], items[-1][1])
                 else:
-                    items.append(item.group(2).strip())
-            elif indent is None and len(line.split()) >= 2:
-                items.append(line.strip())
+                    items.append((item.group(2).strip(), perspective))
+            elif indent is None and not bulleted_only and len(line.split()) >= 2:
+                # Under a perspective, a full sentence is commentary rather than a KPI
+                if not perspective or len(line.split()) <= (12 if line.rstrip().endswith('.') else 25):
+                    items.append((line.strip(), perspective))
         return items
 
     def _loose_objectives(self, text: str) -> List[str]:
