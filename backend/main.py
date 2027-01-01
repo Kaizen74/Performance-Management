@@ -45,7 +45,7 @@ async def root():
 @app.get("/health")
 async def health():
     """Health check endpoint."""
-    return {"status": "healthy"}
+    return {"status": "healthy", "app": "sgaa"}
 
 
 if __name__ == "__main__":

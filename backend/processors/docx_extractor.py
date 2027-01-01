@@ -83,7 +83,7 @@ class DOCXExtractor:
                 # cut in half. Tracked changes are read as if accepted.
                 [self.pandoc, '--track-changes=accept', '--wrap=none', file_path, '-t', 'markdown'],
                 capture_output=True,
-                text=True,
+                encoding='utf-8',  # pandoc writes UTF-8, but Windows would read it as something else
                 timeout=60
             )
 

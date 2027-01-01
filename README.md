@@ -8,7 +8,7 @@ Scores describe how goals are written, not how people perform. Use them to start
 conversation, never for ratings, pay or promotion.
 
 > **This repository is public.** Never put real goals, scorecards or strategy decks in this
-> folder or on this page. You upload them in the app, which keeps them on your computer.
+> folder or on this page. You upload them in the app, which keeps them on your laptop.
 
 **User guide**
 
@@ -31,35 +31,30 @@ In sections 2 to 5, words in **bold** are exactly what you see on screen.
 
 ## 1. Install and open the app
 
-**You need** Docker Desktop, which runs the app in a sealed box on your computer.
-[Download it](https://www.docker.com/products/docker-desktop/), install it and leave it
-running. On a work computer, ask IT first: installing needs their permission, and larger
-organisations need a [paid subscription](https://docs.docker.com/subscription/desktop-license/).
+The app runs only on your laptop. Your files, goals and results stay on it.
 
 **First time**
 
-1. At the top of this page, choose **Code**, then **Download ZIP**. Unzip it.
-2. Open the unzipped folder, the one that contains `README.md`. In Windows, right-click an
-   empty area and choose **Open in Terminal**.
-3. Paste this line and press Enter. The first time takes several minutes.
+1. **Get Python,** the free program that runs the app. Open the Microsoft Store, search for
+   "Python Install Manager" and install it. You can also get it from
+   [python.org](https://www.python.org/downloads/). On a work laptop, ask IT first.
+2. **Get the app.** At the top of this page, choose **Code**, then **Download ZIP**.
+   Right-click the downloaded file, choose **Extract All**, and keep the folder somewhere
+   easy to find.
+3. **Start it.** Open the folder and double-click **Start SGAA**. If Windows warns you about
+   the file, choose **More info**, then **Run anyway**.
 
-   ```bash
-   docker compose -f deployment/docker/docker-compose.yml up -d --build
-   ```
+The first start downloads about 130 MB and takes a few minutes. Your browser then opens the
+app. There is no password, because your Windows login already protects it.
 
-4. Open **http://localhost** in your browser.
-5. Create your account. The first account is the administrator. Keep the password safe.
+**Every other day:** double-click **Start SGAA**. It takes seconds and works offline, unless
+you choose Claude to read the goals.
 
-**Every other day:** open Docker Desktop, then go to http://localhost. Your work is still
-there.
+**To stop the app:** close the black window. Your work is saved.
 
-**To stop the app:** use the line below. It keeps your work. Adding `-v` would delete it.
-
-```bash
-docker compose -f deployment/docker/docker-compose.yml down
-```
-
-**To update the app:** download the ZIP again and repeat steps 2 and 3. Your work is kept.
+**To update the app:** download the ZIP again and use the new folder. Your work is kept, because
+it is stored separately, in `AppData\Local\SGAA` under your Windows user folder. To back it up,
+stop the app and copy the `data` folder from there to an encrypted place.
 
 ---
 
@@ -115,7 +110,9 @@ works as it is.
 - **Give each goal its own row,** and keep the wording as the person wrote it.
 - **Leave the other green columns blank at first.** The app fills in much of them for you
   later (see [Connect the goals](#connect-the-goals)).
-- **Keep it to 500 people per file.** Use one workspace per division for more.
+- **Fill in the Department column.** It gives you the picture of which teams serve which KPI.
+- **Keep it to 500 people per file.** For more, choose "Workspaces" at the top and make one for
+  each division.
 
 ### Choose who reads the goals
 
@@ -149,9 +146,12 @@ Read from the whole group down to one person, in this order:
 2. **Goals by link to the strategy.** How many goals would move a KPI, sit in the same area,
    or have no link. If more than half have no link, suspect the file before the people: add
    keywords and run again.
-3. **Strategic Coverage.** Which parts of the strategy nobody's goals touch.
-4. **Line of Sight.** Who owns each KPI, and where the chain breaks.
-5. **People.** Open one person to see the quoted words behind each link.
+3. **Goals behind each KPI.** Which KPIs carry the most goals, and which have none. Choose
+   a bar to see the goals themselves.
+4. **Which teams serve which KPI.** Where the effort comes from. Choose a cell to see
+   that team's goals. An empty cell matters only if that team should be helping.
+5. **Line of Sight.** Who owns each KPI, and where the chain breaks.
+6. **People.** Open one person to see the quoted words behind each link.
 
 **Read the quotes, not just the number.** If a quote does not convince you, trust your own
 judgement over the app's.
@@ -234,18 +234,18 @@ rollout.
 
 ## 7. Who does what
 
-The administrator adds people under "People and workspaces" and passes on the temporary
-password the app shows. A workspace holds one group's strategy, goals and results.
+On your laptop, you do the work in the app and everyone else works from what you show or send
+them.
 
-| Role | Can see | Main pages |
+| Person | What they do | What you give them |
 |---|---|---|
-| Administrator | Accounts and workspaces. Goals only where they are also an editor | People and workspaces |
-| Editor (HR lead) | Everything in their workspace | All |
-| Manager | Only people who name them in the Manager column. No scores | Team Reviews, team card |
-| HR rater | No account needed. Works in an Excel sheet without names | None |
+| You (HR lead) | Prepare the files, run the app, save the checks | The app |
+| Leadership team | Agree the KPIs, and name an owner for each | The results page on screen, or the PDF report |
+| Managers | Review goals with their people | Sit together at **Team Reviews**, or send their part of the Excel report |
+| Frontline supervisors | Agree and update the team card | The printed card |
+| HR raters | Check the app's judgement | The rating sheet, without names |
 
-A manager's name must match the Manager column exactly. If two managers share a name, use
-codes, or each would see the other's team.
+The Excel and PDF reports contain names or codes, so send each person only what they may see.
 
 **What to tell employees.** Before you use their goals, tell them what the app reads, that it
 checks wording and not performance, who can see the results, and how to question them.
@@ -275,8 +275,10 @@ before you act on the scores:
 
 | What you see | What to do |
 |---|---|
-| http://localhost does not open | Start Docker Desktop and wait a minute. Then repeat step 3 of [Install](#1-install-and-open-the-app). |
-| Docker says port 80 or 8000 is in use | Another program is using it. Close that program and start again. |
+| "SGAA needs Python" | Install the Python Install Manager (step 1 of [Install](#1-install-and-open-the-app)), then double-click Start SGAA again. |
+| "The download did not finish" | Check your internet connection and try again. On a work laptop, ask IT whether Python may download packages from pypi.org. |
+| The black window closes or shows an error | Double-click Start SGAA again. If it comes back, send a photo of the window to whoever supports the app. |
+| The page says to double-click Start SGAA | The app was stopped, or you opened an old link. Start it again. |
 | "No KPIs or priorities were found in the strategy" | Use the strategy template, or upload a document that lists them. |
 | Most goals show "No link found" | Add keywords and run again. Some goals really have no link. |
 | Some people are missing from the results | Their goal cells are empty, or the text is not in English and you used the built-in checker. |
@@ -285,12 +287,6 @@ before you act on the scores:
 | The app asks again who reads the goals | This is normal after you close or reload the page. The app never saves your Anthropic key. |
 | "Anthropic rejected this API key" | Check the key at console.anthropic.com, or use the built-in checker. |
 | "The model ... is no longer available" | Set `SGAA_MODEL` to a current model (see [Settings](#settings)). Your key is probably fine. |
-| A manager sees "Nobody in the goals file names ..." | Their name under "People and workspaces" must match the Manager column. |
-| You forgot the administrator password | In the app's folder, run the line below with your username. It shows a temporary password. |
-
-```bash
-docker compose -f deployment/docker/docker-compose.yml exec backend python reset_password.py "YOUR NAME"
-```
 
 ---
 
@@ -347,17 +343,30 @@ the app agrees with them about as well (within 0.10).
 
 ## Sharing it with others
 
-The app opens only on the computer that runs it. To share it, your IT team needs to:
+You do not need this on your laptop. If managers should open the app themselves one day, your IT
+team can run it on a company server with Docker, which is free there:
 
-1. **Create the first account before opening it to anyone.** Whoever gets there first
-   becomes the administrator.
+```bash
+docker compose -f deployment/docker/docker-compose.yml up -d --build
+```
+
+That version asks people to sign in. The first person to open it becomes the administrator and
+adds the others. Editors see everything in a workspace. Managers see only the people who name
+them in the Manager column, so two managers who share a name need codes. IT also needs to:
+
+1. **Create the first account before opening it to anyone.**
 2. **Put HTTPS in front of it.** Without it, passwords and goals cross the network
    unprotected. Point an HTTPS server on the same machine at `http://127.0.0.1:80` and have
    it send `X-Forwarded-Proto: https`.
 3. **Keep the data on an encrypted disk, and back it up.** Goals and results are stored as
-   plain text. Passwords are scrambled, and Anthropic keys are never stored. In Docker the
-   data is in the `sgaa-data` volume; otherwise it is in the `data` folder.
+   plain text in the `sgaa-data` volume. Adding `-v` to `docker compose down` deletes them.
 4. **Run one copy of the backend.** Two copies would not see each other's changes.
+
+If the administrator forgets their password, this prints a temporary one:
+
+```bash
+docker compose -f deployment/docker/docker-compose.yml exec backend python reset_password.py "NAME"
+```
 
 **Before using real employee goals**, get a legal and data-protection review. The app now
 keeps named people's goals and what was agreed about them. Decide who may see them, how
@@ -372,7 +381,7 @@ There is no single sign-on, and no log of who looked at what.
 
 PROJECT_STATE.md says where the project stands, and DECISIONS.md says why it is built this way.
 
-### Run it without Docker
+### Run it for development
 
 Requires **Python 3.11+** and **Node.js 18+**.
 
@@ -382,7 +391,7 @@ Requires **Python 3.11+** and **Node.js 18+**.
 cd Performance-Management
 python -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 
 cd backend
 uvicorn main:app --reload --port 8000
@@ -412,7 +421,7 @@ cp .env.example .env
 |---|---|---|
 | `USE_MOCK` | `true` | `true` lets people without a key use the built-in checker. `false` requires a key. |
 | `SGAA_MODEL` | not set | Adds another Claude model to the Setup screen and makes it the first choice. Use it when a newer Opus comes out. |
-| `SGAA_DATA` | `data` folder | Where accounts, goals and results are saved when you run without Docker. |
+| `SGAA_DATA` | `data` folder | Where goals and results are saved when developing. The laptop version always uses `AppData\Local\SGAA`. |
 | `SGAA_GRADES` | not set | Your own grade names, used only to filter results by seniority. `.env.example` shows the format. |
 
 Docker reads `.env` by itself. For local development, set the variable in the
@@ -454,6 +463,7 @@ and made-up quotes must be rejected. If one fails, do not use the scores.
 ```
 tests/test_scoring_controls.py         known answers the scoring must get right
 tests/test_claude_client.py            the Claude path, against a stand-in server
+tests/test_laptop.py                   the double-click version, started for real
 tests/test_access.py                   logins, separate workspaces, background runs
 tests/test_reviews.py                  team reviews, team card, quarterly check
 tests/test_cascade.py                  line of sight: cases with known answers
@@ -504,7 +514,12 @@ it in an `X-Workspace` header.
 ### Project structure
 
 ```
+Start SGAA.bat             starts the laptop version on Windows
+start.py                   sets up its parts, then runs backend/laptop.py
+tools/build_screens.py     rebuilds backend/screens; run it after changing frontend
 backend/
+  laptop.py                the whole app as one program, for one person
+  screens/                 the built screens the laptop version serves
   main.py                  FastAPI app and CORS
   api/routes.py            all HTTP endpoints
   processors/              PDF / DOCX / PPTX / XLSX / goals-table extraction

@@ -69,9 +69,15 @@ function AccountMenu({ onOpen }: { onOpen: (overlay: Overlay) => void }) {
       ) : (
         workspace && <span className="text-sm text-slate-700">{workspace.name}</span>
       )}
-      {session!.account!.admin && <button type="button" className={link} onClick={() => onOpen('accounts')}>People and workspaces</button>}
-      <button type="button" className={link} onClick={() => onOpen('password')}>Change password</button>
-      <button type="button" className={link} onClick={signOut}>Sign out {session!.account!.username}</button>
+      {session!.account!.admin && (
+        <button type="button" className={link} onClick={() => onOpen('accounts')}>{session!.laptop ? 'Workspaces' : 'People and workspaces'}</button>
+      )}
+      {!session!.laptop && (
+        <>
+          <button type="button" className={link} onClick={() => onOpen('password')}>Change password</button>
+          <button type="button" className={link} onClick={signOut}>Sign out {session!.account!.username}</button>
+        </>
+      )}
     </div>
   );
 }
@@ -227,7 +233,9 @@ function Gate() {
   if (session?.account && !session.account.mustChangePassword) return <SignedIn key={session.account.username} />;
   return (
     <Shell>
-      {session ? <SignInPanel /> : problem ? (
+      {session?.laptop ? (
+        <p className={`${CARD} max-w-md mx-auto`}>To open your work, double-click "Start SGAA" on your computer. It opens this page for you.</p>
+      ) : session ? <SignInPanel /> : problem ? (
         <div className="max-w-md mx-auto space-y-4">
           <Problem>{problem}</Problem>
           <Button onClick={refresh}>Try again</Button>

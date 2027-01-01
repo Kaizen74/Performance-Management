@@ -81,16 +81,26 @@ new work — never build on a broken base.
 
 ---
 
+## Laptop version
+
+The owner uses the app alone, on one laptop. `Start SGAA.bat` starts it without Docker or a
+password. The results page now leads with pictures of which KPIs have goals and which teams
+they come from.
+
+---
+
 ## Not verified yet
 
-1. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
+1. **The start file on a real Windows laptop.** Its parts are checked to exist for Windows, and
+   the same program is tested on Linux.
+2. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
    goals with a real key before a large run.
-2. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
+3. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
    Until then, treat scores as a first look. The same goes for the line-of-sight labels,
    which HR raters have not checked either.
-3. **How long Claude takes for a large group.** The background run was tested with the
+4. **How long Claude takes for a large group.** The background run was tested with the
    built-in checker. Claude will be much slower.
-4. **Real managers and frontline teams.** Nobody has tried the review page or the card yet.
+5. **Real managers and frontline teams.** Nobody has tried the review page or the card yet.
 
 ---
 

@@ -22,6 +22,7 @@ const EMPTY = { username: '', workspaceId: '', role: 'manager', manager: '', adm
 /** Administrators add people, decide what they see, and manage workspaces. */
 export function AccountsPanel({ onClose }: { onClose: () => void }) {
   const { session, refresh } = useSession();
+  const alone = !!session?.laptop;
   const [list, setList] = useState<AccountList | null>(null);
   const [issued, setIssued] = useState<NewPassword | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -67,10 +68,11 @@ export function AccountsPanel({ onClose }: { onClose: () => void }) {
     <div className="space-y-6" data-testid="accounts-panel">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-slate-900">People and workspaces</h2>
+          <h2 className="text-xl font-semibold text-slate-900">{alone ? 'Workspaces' : 'People and workspaces'}</h2>
           <p className="text-slate-600 mt-1 max-w-3xl">
-            Editors see everything in a workspace. Managers see only the people who name them in the goals file's Manager
-            column. Being an administrator does not open a workspace by itself.
+            {alone
+              ? "A workspace holds one group's strategy, goals and results. Use one for each division, so that they stay apart."
+              : "Editors see everything in a workspace. Managers see only the people who name them in the goals file's Manager column. Being an administrator does not open a workspace by itself."}
           </p>
         </div>
         <Button kind="secondary" onClick={onClose}>Close</Button>
@@ -87,7 +89,7 @@ export function AccountsPanel({ onClose }: { onClose: () => void }) {
 
       {list && (
         <>
-          <section className={CARD}>
+          {!alone && <><section className={CARD}>
             <h3 className="text-lg font-semibold text-slate-900">People</h3>
             <ul className="divide-y divide-slate-200 mt-2">
               {list.accounts.map((a) => (
@@ -169,7 +171,7 @@ export function AccountsPanel({ onClose }: { onClose: () => void }) {
               Also an administrator, who can add people and workspaces
             </label>
             <Button type="submit" className="mt-5">Add person</Button>
-          </form>
+          </form></>}
 
           <section className={CARD}>
             <h3 className="text-lg font-semibold text-slate-900">Workspaces</h3>

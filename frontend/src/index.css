@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root {
-  font-family: 'DM Sans', Inter, system-ui, sans-serif;
+  font-family: 'DM Sans Variable', Inter, system-ui, sans-serif;
   line-height: 1.5;
   font-weight: 400;
   color: #1e293b;

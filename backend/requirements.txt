@@ -1,30 +1,15 @@
-# Document Processing
-cffi>=1.15.0  # required by cryptography (pdfplumber dependency); missing _cffi_backend crashes PDF extraction
-pdfplumber>=0.10.0
-python-docx>=1.1.0
-pypandoc_binary>=1.13  # brings its own pandoc, which reads Word documents
-python-pptx>=0.6.21
-pandas>=2.1.0
-openpyxl>=3.1.0
-markitdown>=0.0.1
-
-# API Framework
-fastapi>=0.109.0
-uvicorn>=0.27.0
-python-multipart>=0.0.6
-
-# AI Integration
-anthropic>=2.0.0  # needs structured outputs (output_config)
-
-# Utilities
-# NOTE: `uuid` is a Python standard-library module - do not add the
-# PyPI package of the same name, it is a Python 2 backport.
-python-dateutil>=2.8.0
-
-# Testing
-pytest>=8.0.0
-pytest-asyncio>=0.23.0
-httpx>=0.26.0  # FastAPI TestClient (tests/test_api_routes.py)
-
-# PDF Generation (for export)
-reportlab>=4.0.0
+# What the app needs to run. These exact versions were tested together, and each one
+# has a ready-made Windows version for Python 3.11 to 3.14.
+anthropic==2.25.0
+cffi==2.1.1               # pdfplumber needs it to open PDFs
+fastapi==0.170.9
+markitdown==0.1.10        # reads PowerPoint
+openpyxl==3.1.5
+pandas==3.1.2
+pdfplumber==0.11.11
+pypandoc_binary==1.17     # reads Word, and brings its own pandoc
+python-docx==1.2.0
+python-multipart==0.0.37
+python-pptx==1.0.2
+reportlab==5.2.0          # writes the PDF report
+uvicorn==0.58.0
