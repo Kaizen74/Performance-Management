@@ -144,6 +144,17 @@ def test_every_address_the_screens_call_exists():
     assert calls >= 30
 
 
+def test_the_user_guide_uses_the_words_on_screen():
+    """The README says bold words in sections 2 to 5 are exactly what people see. Renaming a button must not break that."""
+    guide = (ROOT / 'README.md').read_text(encoding='utf-8')
+    guide = guide[guide.index('## 2. Try it'):guide.index('## 6. Follow')]
+    told = {' '.join(words.split()) for words in re.findall(r'\*\*(.+?)\*\*', guide, re.S)}
+    on_screen = ' '.join(' '.join(SCREENS.values()).replace('&rarr;', '→').split())
+    labels = {words for words in told if words[-1] not in '.?,'}  # the others are advice, which ends a sentence or clause
+    assert len(labels) >= 30
+    assert not {words for words in labels if words not in on_screen}
+
+
 def test_every_screen_can_be_reached():
     steps = re.findall(r"\| '(\w+)'", TYPES[TYPES.index('export type AnalysisStep'):TYPES.index('interface AnalysisState {')])
     app_code = SCREENS['App.tsx']

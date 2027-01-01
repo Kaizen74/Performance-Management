@@ -6,6 +6,15 @@ accidental.
 
 ---
 
+## 2027-01-01 (after Phase 3)
+
+**The README is a user guide first.**
+It follows the order people work in: install, try the example, run your own goals, act on
+what you find, repeat. Scoring rules and developer notes come after. Bold words in the steps
+are exactly what is on screen, and a test fails if a button is renamed without the guide.
+
+---
+
 ## 2027-01-01 (Phase 3)
 
 **The app asks and never writes goals.**

@@ -111,6 +111,11 @@ function Workspace({ editor, menu }: { editor: boolean; menu: ReactNode }) {
   const [ready, setReady] = useState(!editor);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Each page starts at its top, where the warnings are
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [currentStep]);
+
   // Carry on where the work was left
   useEffect(() => {
     if (!editor) return;
