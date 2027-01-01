@@ -6,6 +6,40 @@ accidental.
 
 ---
 
+## 2027-01-01 (Phase 2)
+
+**Line of sight never changes a score.**
+Otherwise typing the right ID would raise someone's score. Scores rest on the goal's own
+words. Only the advice changes: a goal with a clear path is no longer told "or drop it".
+
+**Naming a parent is not proof.**
+Each step up goes through the same quote check as a link to a KPI. If the words do not
+show it, the owner can explain in "It moves because". The app accepts the reason only if
+it refers to the goal above, and says it came from the owner.
+
+**Shared work needs both sides.**
+One-sided claims are listed as not confirmed. This stops people claiming partners who
+have not agreed.
+
+**A goal with its own target number is not a copy.**
+The first version compared words only, so one changed number in a long goal was outvoted
+by the shared words. Moving only the date still counts as a copy.
+
+**The new columns are optional and share one template.**
+A separate cascade file would have to be matched to the goals by hand. The app can hand
+back an existing export with IDs and likely KPIs filled in.
+
+**Goal IDs start at 101.**
+G01 was easy to confuse with the G1, G2 that number each person's goals on the scorecard.
+
+**Cells are read as typed.**
+Employee codes such as 007 used to lose their zeros on upload.
+
+**A test compares the screens with the server.**
+It reads the screen code and checks every field, label and address against a real run.
+
+---
+
 ## 2027-01-01 (before Phase 2)
 
 **People choose the Claude model, and Opus comes first.**

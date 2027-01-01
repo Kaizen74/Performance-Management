@@ -5,7 +5,7 @@ anyone's memory disagree, this file wins.
 
 - **Last updated:** 2027-01-01
 - **Branch:** `claude/build-sgaa-app-01D4Ve5ACzbQiBeJk4yqcvfZ`
-- **Status:** Phase 1 is built. It is ready to trial with practice data on one
+- **Status:** Phases 1 and 2 are built. The app is ready to trial with practice data on one
   computer. It is not ready for real decisions or for sharing on a network.
 - **Checks:** run `./run_checks.sh`. All steps were green at the last update.
 
@@ -16,7 +16,8 @@ anyone's memory disagree, this file wins.
 You upload your strategy or scorecard and a spreadsheet of employee goals. For each
 goal the app names the KPI or priority it supports and quotes the words that show it,
 or says "No link found". Fixed rules turn that into scores. You can export everything
-to Excel and PDF, and compare the app with two HR raters.
+to Excel and PDF, and compare the app with two HR raters. The Line of Sight page follows
+each goal up to the strategy and shows who owns each KPI.
 
 See [README.md](README.md) for how to run it and how scoring works.
 
@@ -52,12 +53,27 @@ new work — never build on a broken base.
 
 ---
 
+## Phase 2: how goals connect
+
+| Area | What changed |
+|---|---|
+| **Cascade** | Seven optional template columns record the goal or KPI above, the person's part, partners, the reason and a guardrail. Old files still work. |
+| **Translation check** | Every step up is labelled Translated, Copied down, Drifted or Unlinked, with the reason. |
+| **Owners and partners** | KPIs with no owner or several are listed. Shared work counts only when both sides confirm it. |
+| **Round trip** | The app returns the analysed goals with IDs and likely KPIs filled in, ready to complete and upload. |
+| **Reports** | Three new Excel sheets and a PDF section. |
+| **Alignment of screens and server** | `tests/test_frontend_contract.py` fails if either side changes alone. |
+| **Fixed on the way** | Codes lost leading zeros. The PDF showed suggestions for the first five people only. |
+
+---
+
 ## Not verified yet
 
 1. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
    goals with a real key before a large run.
 2. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
-   Until then, treat scores as a first look.
+   Until then, treat scores as a first look. The same goes for the line-of-sight labels,
+   which HR raters have not checked either.
 
 ---
 
@@ -70,8 +86,10 @@ new work — never build on a broken base.
    worded differently, and keywords in the scorecard help it most.
 4. **PDF reports use a Latin font.** Names or goals in scripts such as Chinese do not
    print correctly in the PDF. Excel is fine.
-5. **No frontend unit tests.** The screens are covered by type checking, a production
-   build and a manual walk-through.
+5. **No frontend unit tests.** The screens are covered by type checking, the contract
+   test, a production build and a scripted browser walk-through.
+6. **"Copied down" goes by words and numbers.** A goal that changes only the place, in an
+   otherwise identical long sentence, can still be called a copy.
 
 ---
 
@@ -79,7 +97,5 @@ new work — never build on a broken base.
 
 Not started. Each needs the owner's go-ahead.
 
-- **Phase 2:** record how goals cascade (own, contribute, monitor), and shared goals
-  between teams.
 - **Phase 3:** coaching prompts, manager and frontline versions, quarterly recheck,
   logins, separate workspaces, background runs, and removing the ranked employee list.

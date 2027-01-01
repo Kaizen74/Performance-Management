@@ -20,7 +20,7 @@ pay or promotion.
 | **1. Setup** | Choose who reads the goals: Claude Opus or Claude Sonnet (needs an Anthropic API key), or the built-in checker (free, no key). |
 | **2. Strategy** | Upload PDF, Word, PowerPoint or Excel. The app lists the KPIs and priorities it finds and adds none of its own. |
 | **3. Goals** | Upload a CSV or Excel export from your HR system. The SAP SuccessFactors layout works as it is. |
-| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, suggested wording, and the KPIs nobody has picked up. |
+| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, suggested wording, and the KPIs nobody has picked up. **Line of Sight** follows each goal up to the strategy. |
 | **5. Check** | Compare the app with two HR raters before you rely on it. |
 | **6. Export** | Download an Excel workbook and a PDF report. |
 
@@ -32,7 +32,7 @@ filled in for a made-up company. Upload the filled-in pair as it is to try the a
 | Template | You fill in | Required |
 |---|---|---|
 | Strategy | One KPI or priority per row, with its perspective, target, weight and keywords. An "About" tab says whether it is for the whole organisation, a department or a team. | KPI or priority |
-| Goals | One goal per row, with the employee's name or code, job title, department, seniority and weight. | Name or code, and goal |
+| Goals | One goal per row, with the employee's name or code, job title, department, seniority and weight. The green columns record how goals connect and are optional. | Name or code, and goal |
 
 Keep the tab names and column headings. The app ignores the help and example tabs.
 Keywords are the other words your people use for a KPI. They help the built-in
@@ -40,6 +40,41 @@ checker most.
 
 You can still upload a strategy as PDF, Word or PowerPoint, and goals straight from
 your HR system. Up to five strategy files are read together.
+
+### Line of sight: how goals connect
+
+This page shows whether the strategy reaches people's goals, one step at a time. It
+never changes a score. Files without the green columns still work; the page then uses
+only the KPI links found in the wording.
+
+| Optional column | What to put in it |
+|---|---|
+| Goal ID | A short code for the goal, such as 101 |
+| Manager | The manager's name or code |
+| Supports | The ID of the one goal or KPI directly above |
+| Own, Contribute or Monitor | The person's part. Each KPI needs one owner |
+| Works with | People who share the goal. It counts only when both list each other |
+| It moves because | "If I achieve this, the goal above moves because..." |
+| Guardrail | What must not get worse while chasing the target |
+
+You do not have to start from nothing. After an analysis, choose **Line of Sight**, then
+**Download the goals to complete**. The file holds the same goals with IDs and likely
+KPIs filled in. Complete the green columns and upload it from the same page.
+
+Each goal gets one label for its step up:
+
+| Label | Meaning |
+|---|---|
+| Translated | Its own words, or its owner's reason, show how it moves what is above |
+| Copied down | It repeats the goal above, with no target of its own |
+| Drifted | It names something above, but does not show how it moves it |
+| Unlinked | It connects to nothing |
+| Not checked | The text could not be read |
+
+A goal reaches the strategy only when every step above it is Translated. The page also
+lists KPIs with no owner or several, shared work only one side has confirmed, risky
+targets with no guardrail, and mistakes in the file such as an ID nobody uses. An owner's
+reason is taken at their word, so the page asks the reader to check it.
 
 ### Company, department or team strategy
 
@@ -86,7 +121,7 @@ achievable and right for the role is left to the manager.
 | Cost | Charged by Anthropic per use | Free |
 | Reads | Meaning, in any language | English words and common synonyms |
 | Main weakness | Needs a key and internet access | Misses links that are worded very differently |
-| What leaves your computer | Strategy and goal text. Names are not sent unless a goal contains one. Job title and department are sent only for wording suggestions. | Nothing |
+| What leaves your computer | Strategy and goal text, including the "It moves because" reasons. Names are not sent unless a goal contains one. Job title and department are sent only for wording suggestions. | Nothing |
 
 ### Checking it against people
 
@@ -210,6 +245,8 @@ and made-up quotes must be rejected. If one fails, do not use the scores.
 ```
 tests/test_scoring_controls.py         known answers the scoring must get right
 tests/test_claude_client.py            the Claude path, against a stand-in server
+tests/test_cascade.py                  line of sight: cases with known answers
+tests/test_frontend_contract.py        screens and server agree on fields, words and addresses
 tests/test_templates.py                the download templates, filled in and uploaded
 tests/test_benchmark.py                the check against two HR raters
 tests/test_alignment_analyzer.py       results format, coverage, batches
@@ -241,6 +278,8 @@ Base URL `/api`. Interactive documentation is served at `/docs`.
 | `GET` | `/analyses` · `/analyses/{id}` | Fetch analysis results |
 | `POST` | `/recommendations/{document_id}` | Suggested wording for one employee |
 | `POST` · `GET` | `/recommendations/portfolio` | Portfolio-wide recommendations |
+| `GET` | `/cascade` | How goals connect to each other and to the strategy |
+| `GET` | `/cascade/workbook` | The analysed goals in the template, ready to complete |
 | `GET` | `/models` | The Claude models on offer |
 | `GET` | `/templates/{strategy or goals}` | Download a template; add `?example=true` for the filled-in one |
 | `GET` | `/benchmark/sheet` | Blank rating sheet for HR raters |
@@ -258,7 +297,7 @@ backend/
   main.py                  FastAPI app and CORS
   api/routes.py            all HTTP endpoints
   processors/              PDF / DOCX / PPTX / XLSX / goals-table extraction
-  scoring/                 evidence checks, scoring rules, built-in checker, HR check
+  scoring/                 evidence checks, scoring rules, line of sight, built-in checker, HR check
   analyzers/               Claude calls, strategy reading, analysis, suggestions
   exports/                 Excel and PDF report engines
 frontend/

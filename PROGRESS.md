@@ -1,7 +1,7 @@
 # SGAA Development Progress
 
 ## Current Status
-- **Milestones 1 to 7 and Phase 1**: built
+- **Milestones 1 to 7, Phase 1 and Phase 2**: built
 - **Last Updated**: 2027-01-01
 
 > Phase 1 replaced the scoring described in Milestones 3 and 5 below. Those
