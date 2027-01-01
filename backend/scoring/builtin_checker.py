@@ -162,17 +162,21 @@ class BuiltInChecker:
         goal_tokens = tokenize(text)
         scored = []
         for item in items:
-            evidence = self._compare(text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed)
+            evidence = self._compare(text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed, outcome)
             if evidence:
                 scored.append(evidence)
         if not scored:
             return []
         scored.sort(key=lambda s: -s[0])
         best = scored[0][0]
+        # A weak match beside a strong one is usually a coincidence. A KPI named in full is not,
+        # unless its name is only part of a longer one: "Safety" inside "Food safety".
+        named = [s[-1] for s in scored if s[-1]]
+        whole = lambda span: span and not any(o != span and o[0] <= span[0] and span[1] <= o[1] for o in named)
+        kept = [s for s in scored if s[0] >= best * 0.6 or whole(s[-1])]
+        kept.sort(key=lambda s: not whole(s[-1]))  # named in full first, each group strongest first
         links = []
-        for score, exact, synonyms, moves_measure, goal_span, item_quote, why, item in scored[:MAX_LINKS]:
-            if score < best * 0.6:
-                break
+        for score, exact, synonyms, moves_measure, goal_span, item_quote, why, item, _ in sorted(kept[:MAX_LINKS], key=lambda s: -s[0]):
             # "On-time" matches an on-time KPI exactly, so it should not also claim other
             # measures of time through a synonym
             if synonyms and not exact and synonyms <= scored[0][1]:
@@ -186,7 +190,17 @@ class BuiltInChecker:
             })
         return links
 
-    def _compare(self, text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed):
+    def _name_of(self, text: str) -> Optional[Tuple[int, int]]:
+        """Where the KPI's name sits in its text: 'On-time delivery' in 'Raise on-time delivery to 95% by June'."""
+        hidden = [m.span() for pattern in (_TIME, _TARGET, re.compile(r'\([^)]*\)')) for m in pattern.finditer(text)]
+        tokens = tokenize(_blank(text, hidden))
+        while tokens and tokens[0].word in RESULT_VERBS | VAGUE_VERBS | CONNECTORS:
+            tokens = tokens[1:]
+        while tokens and tokens[-1].word in CONNECTORS:
+            tokens = tokens[:-1]
+        return (tokens[0].start, tokens[-1].end) if tokens else None
+
+    def _compare(self, text, goal_concepts, goal_terms, goal_tokens, item, weights, claimed, outcome):
         """Score one goal against one strategy item, or return None if nothing real is shared."""
         source = item.full_text
         item_concepts = {}
@@ -210,6 +224,29 @@ class BuiltInChecker:
             item_spans.append((twin.start, twin.end))
             shared.append(concept.name)
             used.update(concept.stems)
+
+        # A goal that repeats the KPI's own name is about that KPI, however ordinary the words are
+        named = None
+        name = self._name_of(item.text)
+        hits = find_phrase(goal_tokens, source[name[0]:name[1]]) if name else []
+        if hits:
+            stems = {t.stem for t in tokenize(source[name[0]:name[1]])}
+            plain = len(stems) == 1 and stems <= GENERIC_STEMS
+            if not plain or outcome:  # "Orders" alone is thin: it needs a result, and shows only the right area
+                start, end = hits[0]
+                moves_measure = moves_measure or not plain
+                # One common business word, such as "Revenue", is ranked by the usual rules
+                if len(stems) > 1 or not concepts_in(source[name[0]:name[1]]):
+                    named = (start, end)
+                if not stems <= used:
+                    spans.append((goal_tokens[start].start, goal_tokens[end - 1].end))
+                    item_spans.append(name)
+                    shared.append(text[goal_tokens[start].start:goal_tokens[end - 1].end].lower())
+                    # Part of the name may have counted already. Then the usual rules score the rest.
+                    if not stems & used:
+                        score += 4
+                        used.update(stems)
+                exact.add(item.text)
 
         for keyword in item.keywords:
             hits = find_phrase(goal_tokens, keyword)
@@ -242,7 +279,7 @@ class BuiltInChecker:
         goal_span = self._tight_span(spans, text)
         item_span = self._tight_span(item_spans, source)
         why = 'Both are about ' + ', '.join(dict.fromkeys(shared)) + '.'
-        return score, exact, synonyms, moves_measure, goal_span, source[item_span[0]:item_span[1]], why, item
+        return score, exact, synonyms, moves_measure, goal_span, source[item_span[0]:item_span[1]], why, item, named
 
     @staticmethod
     def _tight_span(spans: List[Tuple[int, int]], text: str) -> Tuple[int, int]:

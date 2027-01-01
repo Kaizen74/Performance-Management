@@ -6,6 +6,21 @@ accidental.
 
 ---
 
+## 2027-01-01 (a KPI's own name)
+
+**A goal that repeats a KPI's full name always links to that KPI.**
+The built-in checker ignores everyday words such as "order", "open" and "new". A KPI made of them,
+such as "Online orders", could therefore be named in full and still show "No link found". The whole
+name now counts as evidence, and a stronger match elsewhere in the goal no longer hides it. Whether
+the link is direct or partial still depends on the goal stating a result.
+
+**A name that is one everyday word gives a partial link at most.**
+A KPI called only "Quality" or "Growth" would otherwise claim goals that have little to do with it.
+
+**The scoring version is 2.1.** The quarterly check says so when it compares with an older check.
+
+---
+
 ## 2027-01-01 (goals sheets from other tools)
 
 **If it is not clear whose goals they are, the upload stops.**

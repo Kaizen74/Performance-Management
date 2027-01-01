@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from .evidence import CRITERIA
 from .strategy_items import PERSPECTIVES, StrategyItem
 
-RUBRIC_VERSION = '2.0'
+RUBRIC_VERSION = '2.1'
 
 LINK_POINTS = {'direct': 100, 'partial': 50, 'none': 0}
 

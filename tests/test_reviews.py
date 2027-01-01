@@ -206,6 +206,10 @@ Gus,Cut the product return rate from 6% to 5% by December 2027,,Eve,P1,Own,Suppl
     def test_a_different_reader_or_strategy_is_pointed_out(self, admin):
         admin.post('/api/checks', json={'name': 'Q1'})
         ws = access.storage.workspaces.get(admin.home)
+        older = {k: v for k, v in ws.checks[0].items() if k != 'rules'}  # saved before rules were recorded
+        new, ws.checks[0] = ws.checks[0], older
+        assert any('finds more links' in n for n in admin.get('/api/movement', params={'check': older['id']}).json()['notes'])
+        ws.checks[0] = new
         ws.checks[0]['readBy'] = {'method': 'claude', 'model': 'x'}
         ws.checks[0]['kpis'][0]['text'] = 'Something else'
         moved = admin.get('/api/movement', params={'check': ws.checks[0]['id']}).json()

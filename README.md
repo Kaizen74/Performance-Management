@@ -100,7 +100,8 @@ is in the title, such as "Sales Department Strategy 2027".
 - **List 5 to 15 KPIs or priorities, one per row.** A long list makes every goal look linked
   to something.
 - **Write KPIs, not slogans.** "Product return rate" works. "Be world class" matches nothing.
-- **Fill in the Keywords column.** List the other words your people use, such as "returns,
+- **Fill in the Keywords column.** A goal that repeats the KPI's own name links without help.
+  List the other words your people use, such as "returns,
   faulty items, damaged items". This improves the built-in checker more than anything else.
 - **Fill in the "About" tab.** It tells the app whether this is the strategy of the whole
   organisation, a department or a team. Compare a team's goals with its own strategy.
