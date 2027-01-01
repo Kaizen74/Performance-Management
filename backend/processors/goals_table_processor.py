@@ -29,6 +29,10 @@ CASCADE_COLUMNS = {
 }
 
 
+# Some sheets keep the target beside the goal instead of in it
+MEASURE_HEADINGS = ('measure', 'measures', 'measure / target', 'measure/target', 'measure or target')
+
+
 def grade_level(grade: Optional[str], setting: str) -> Optional[str]:
     """
     Look a grade up in the SGAA_GRADES setting, such as
@@ -83,16 +87,24 @@ class GoalsTableProcessor:
         'employee_name', 'emp_name', 'worker_name',
         'staff name', 'staff_name', 'staffname',  # Common alternative names
         'personnel name', 'person name',
-        'employee', 'name', 'worker', 'associate',  # Generic patterns
-        'staff', 'personnel', 'person', 'member'  # Very generic - last resort
     ]
+    # Headings that mean the person when they stand alone
+    NAME_HEADINGS = {
+        'name', 'names', 'employee', 'owner', 'goal owner', 'leader', 'leader name', 'person', 'worker', 'associate',
+        'colleague', 'member', 'member name', 'team member', 'team member name', 'staff', 'staff member', 'personnel',
+    }
+    # These words in a heading hint at a person, unless the heading also names something or someone else
+    NAME_HINT = re.compile(r'\b(employees?|names?|workers?|associates?|staff|personnel|persons?|members?|owners?|leaders?)\b')
+    NOT_THE_PERSON = re.compile(
+        r'\b(shared|depends?|works|partners?|managers?|supervisors?|approvers?|reviewers?|departments?|dept|divisions?|teams?|'
+        r'units?|business|company|legal|projects?|goals?|objectives?|kpis?|files?|positions?|jobs?|roles?|types?|status|class|'
+        r'category|groups?|subgroup|grades?|levels?|numbers?|no|count|e-?mails?|locations?|country|sites?|area|system|cost|dates?)\b')
 
     EMPLOYEE_ID_PATTERNS = [
         'subject employee id',  # SAP SuccessFactors - most specific
         'subject id',
         'employee id', 'employee_id', 'emp id', 'emp_id', 'worker id',
         'worker_id', 'employee number', 'emp_number', 'badge',
-        'id'  # Very generic, must be last
     ]
 
     JOB_TITLE_PATTERNS = [
@@ -222,6 +234,11 @@ class GoalsTableProcessor:
             raise ValueError(
                 'No goals were found. The file needs a column with "Goal", "KPI" or "Objective" in its heading, '
                 f'with the headings in the first row. The headings found are: {headings}')
+        if column_mapping['employee_name'] is None and column_mapping['employee_id'] is None:
+            headings = ', '.join(str(c) for c in list(df.columns)[:12])
+            raise ValueError(
+                'It is not clear whose goals these are. Put each person\'s name or code in a column with the heading '
+                f'"Employee Name", and upload the file again. The headings found are: {headings}')
 
         # Convert to output format
         return {
@@ -276,10 +293,43 @@ class GoalsTableProcessor:
                 raise ValueError("This is not a working Excel file. Open it in Excel, save it as .xlsx and upload it again.")
             raise ValueError(f"Failed to read file: {str(e)}")
 
+    @staticmethod
+    def _plain(heading: Any) -> str:
+        """A heading without the hints people put in brackets: 'Shared with (names)' is 'shared with'."""
+        return re.sub(r'\s+', ' ', re.sub(r'\([^)]*\)', ' ', str(heading)).replace('_', ' ')).strip().lower()
+
+    def _name_column(self, columns: List[Any]) -> Optional[Any]:
+        """
+        The column that says whose goals these are.
+
+        A wrong guess would put goals under the wrong people without anyone
+        noticing, so when more than one column could be it, the person is asked.
+        """
+        columns = [c for c in columns if not self._is_id(str(c).lower().strip())]
+        for column in columns:
+            if any(pattern in str(column).lower() for pattern in self.EMPLOYEE_NAME_PATTERNS):
+                return column
+        for column in columns:
+            if self._plain(column) in self.NAME_HEADINGS:
+                return column
+        hints = [c for c in columns if self.NAME_HINT.search(self._plain(c)) and not self.NOT_THE_PERSON.search(self._plain(c))]
+        if len(hints) > 1:
+            raise ValueError(
+                'It is not clear which column says whose goals these are: '
+                + ' or '.join(f'"{c}"' for c in hints[:4])
+                + '. Put each person\'s full name or code in one column with the heading "Employee Name", and upload the file again.')
+        return hints[0] if hints else None
+
+    def _is_id(self, column: str) -> bool:
+        if any(pattern in column for pattern in self.EMPLOYEE_ID_PATTERNS):
+            return True
+        # "ID" as a word or an ending, as in "UserID", but not inside "Individual"
+        return bool(re.search(r'(?<![a-z])id(?![a-z])|[a-z]id$', column))
+
     def _cascade_columns(self, df) -> Dict[str, List[Any]]:
         found: Dict[str, List[Any]] = {}
         for column in df.columns:
-            heading = re.sub(r'\s+', ' ', re.sub(r'\(optional\)', '', str(column), flags=re.I)).strip().lower()
+            heading = self._plain(column)
             for field, headings in CASCADE_COLUMNS.items():
                 if heading in headings:
                     found.setdefault(field, []).append(column)
@@ -330,8 +380,10 @@ class GoalsTableProcessor:
             'goal_description_columns': [],  # Detailed goal text columns like "Goal Description" or "KPI Metric"
             'goal_weight_columns': [],
             'goal_category_columns': [],  # BSC perspective categories like "KPI Category"
-            'all_goal_text_columns': []  # ALL columns containing 'goal' or 'kpi' for flexible text synthesis
+            'all_goal_text_columns': [],  # ALL columns containing 'goal' or 'kpi' for flexible text synthesis
+            'measure': None,
         }
+        mapping['employee_name'] = self._name_column(original_columns)
 
         # First pass: identify all columns with 'goal', 'kpi', or 'objective' in the name for flexible synthesis
         for i, col in enumerate(columns):
@@ -341,6 +393,9 @@ class GoalsTableProcessor:
                 # Check if column contains text data (not just numbers)
                 if self._is_text_column(df, original):
                     mapping['all_goal_text_columns'].append(original)
+
+        if mapping['all_goal_text_columns']:
+            mapping['measure'] = next((c for c in original_columns if self._plain(c) in MEASURE_HEADINGS), None)
 
         # Helper function for exact match on SAP SuccessFactors columns
         def matches_pattern(col_name: str, patterns: list) -> bool:
@@ -353,25 +408,20 @@ class GoalsTableProcessor:
                     if col_base == pattern or col_name == pattern:
                         return True
                 else:
-                    # For other patterns, substring match is fine
-                    if pattern in col_name:
+                    # Elsewhere a part of the heading is enough, but not a hint in brackets:
+                    # "Type (Individual/Team)" is not a team
+                    if pattern in re.sub(r'\([^)]*\)', ' ', col_name):
                         return True
             return False
 
         for i, col in enumerate(columns):
             original = original_columns[i]
+            if original in (mapping['employee_name'], mapping['measure']):
+                continue
 
-            # Check employee ID FIRST (before name, since ID patterns are more specific)
-            if mapping['employee_id'] is None:
-                if matches_pattern(col, self.EMPLOYEE_ID_PATTERNS):
-                    mapping['employee_id'] = original
-                    continue
-
-            # Check employee name
-            if mapping['employee_name'] is None:
-                if matches_pattern(col, self.EMPLOYEE_NAME_PATTERNS):
-                    mapping['employee_name'] = original
-                    continue
+            if mapping['employee_id'] is None and self._is_id(col):
+                mapping['employee_id'] = original
+                continue
 
             # Check job title
             if mapping['job_title'] is None:
@@ -612,7 +662,15 @@ class GoalsTableProcessor:
             manager=self._manager([r for _, r in group_df.iterrows()], column_mapping)
         )
 
-    def _extract_goals_from_row(
+    def _extract_goals_from_row(self, row, column_mapping: Dict[str, Any]) -> List[Dict[str, str]]:
+        """The goals in one row. A target kept in its own column joins a goal that states no number."""
+        goals = self._read_goals_from_row(row, column_mapping)
+        measure = self._get_value(row, column_mapping.get('measure'))
+        if len(goals) == 1 and measure and re.search(r'\d', measure) and not re.search(r'\d', goals[0]['goalText']):
+            goals[0]['goalText'] = f"{goals[0]['goalText']} | {measure}"
+        return goals
+
+    def _read_goals_from_row(
         self,
         row,
         column_mapping: Dict[str, Any]

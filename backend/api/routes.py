@@ -126,7 +126,7 @@ class APIKeyRequest(BaseModel):
 COLUMN_LABELS = {
     'employee_name': 'Employee', 'employee_id': 'Employee ID', 'job_title': 'Job title', 'department': 'Department',
     'business_unit': 'Business unit', 'group': 'Group', 'company': 'Company', 'seniority': 'Seniority',
-    'grade_group': 'Grade', 'payscale': 'Pay scale', 'all_goal_text_columns': 'Goals', 'goal_weight_columns': 'Weight',
+    'grade_group': 'Grade', 'payscale': 'Pay scale', 'all_goal_text_columns': 'Goals', 'goal_weight_columns': 'Weight', 'measure': 'Target',
     'goal_category_columns': 'Category',
 }
 
