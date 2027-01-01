@@ -20,3 +20,15 @@ def how_scored(results: List[Dict[str, Any]]) -> str:
         return ('Goals read by the built-in checker, which matches words and common synonyms. '
                 'It can miss links that are worded very differently.')
     return 'Scoring method not recorded.'
+
+
+# The same words on screen (frontend/src/lib/cascade.ts) and in the reports
+STEP_LABELS = {
+    'translated': 'Translated', 'copied': 'Copied down', 'drifted': 'Drifted',
+    'unlinked': 'Unlinked', 'not_checked': 'Not checked',
+}
+SIGHT_LABELS = {'clear': 'Reaches the strategy', 'weak': 'A step is not shown', 'broken': 'Does not reach it'}
+KPI_LABELS = {
+    'owned': 'One owner', 'several_owners': 'Several owners', 'no_owner': 'No owner',
+    'untouched': 'In nobody\'s goals', 'role_not_recorded': 'Owner not recorded',
+}

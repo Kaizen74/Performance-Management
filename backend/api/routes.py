@@ -28,7 +28,7 @@ from analyzers import (
 from scoring import BuiltInChecker, strategy_items
 from scoring.benchmark import build_rating_sheet, compare, read_rating_sheet, tool_ratings
 from exports import ExcelExportEngine, PDFExportEngine
-from exports.templates import build_template
+from exports.templates import build_template, goals_to_complete
 
 
 router = APIRouter()
@@ -99,6 +99,7 @@ framework_store = {}
 analysis_store = {}
 recommendation_store = {}
 portfolio_recommendations_store = {}
+cascade_store = {}
 
 
 def clear_results() -> None:
@@ -106,6 +107,22 @@ def clear_results() -> None:
     analysis_store.clear()
     recommendation_store.clear()
     portfolio_recommendations_store.clear()
+    cascade_store.clear()
+
+
+COLUMN_LABELS = {
+    'employee_name': 'Employee', 'employee_id': 'Employee ID', 'job_title': 'Job title', 'department': 'Department',
+    'business_unit': 'Business unit', 'group': 'Group', 'company': 'Company', 'seniority': 'Seniority',
+    'grade_group': 'Grade', 'payscale': 'Pay scale', 'all_goal_text_columns': 'Goals', 'goal_weight_columns': 'Weight',
+    'goal_category_columns': 'Category',
+}
+
+
+def describe_columns(mapping: dict) -> dict:
+    """Which of the file's columns were used, for people to check."""
+    used = {label: mapping.get(field) for field, label in COLUMN_LABELS.items()}
+    used['Line of sight'] = [c for columns in (mapping.get('cascade') or {}).values() for c in columns]
+    return {label: ', '.join(map(str, c)) if isinstance(c, list) else str(c) for label, c in used.items() if c}
 
 
 @router.post("/test-connection")
@@ -203,7 +220,7 @@ async def upload_goals_table(
             "fileName": file.filename,
             "employeeCount": processed_data['employeeCount'],
             "totalGoals": sum(emp.get('goalCount', 0) for emp in processed_data['employees']),
-            "columnMapping": processed_data['columnMapping'],
+            "columnMapping": describe_columns(processed_data['columnMapping']),
             "employees": [
                 {
                     "documentId": doc['documentId'],
@@ -377,10 +394,12 @@ def analyze_goals(
         for analysis in analyses:
             if 'error' not in analysis:
                 analysis_store[analysis['documentId']] = analysis
+        cascade_store['latest'] = analyzer.get_cascade(analyses)
         return {
             "analyses": analyses,
             "summary": analyzer.get_portfolio_summary(analyses),
             "gapAnalysis": analyzer.get_gap_analysis(analyses),
+            "cascade": cascade_store['latest'],
         }
     except Exception as e:
         raise problem(e)
@@ -428,6 +447,29 @@ def generate_recommendations(document_id: str, api_key: str = Body(...), model: 
         return recommendations
     except Exception as e:
         raise problem(e)
+
+
+@router.get("/cascade")
+def get_cascade():
+    """How goals connect to each other and up to the strategy."""
+    if 'latest' not in cascade_store:
+        raise HTTPException(status_code=404, detail="Run a goal analysis first.")
+    return cascade_store['latest']
+
+
+@router.get("/cascade/workbook")
+def cascade_workbook():
+    """The analysed goals in the template, with IDs and likely links filled in, ready to complete and upload."""
+    if 'latest' not in cascade_store:
+        raise HTTPException(status_code=400, detail="Run a goal analysis first. The file is made from those goals.")
+    with tempfile.NamedTemporaryFile(suffix='.xlsx', prefix='sgaa_goals_', delete=False) as tmp:
+        path = tmp.name
+    goals_to_complete(list(analysis_store.values()), cascade_store['latest']).save(path)
+    return FileResponse(
+        path=path, filename="goals_to_complete.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        background=BackgroundTask(_remove_file, path)
+    )
 
 
 @router.get("/benchmark/sheet")
@@ -493,6 +535,7 @@ class ExportRequest(BaseModel):
     framework: Optional[dict] = None
     analyses: Optional[List[dict]] = None
     recommendations: Optional[dict] = None
+    cascade: Optional[dict] = None
 
 
 @router.post("/export/excel")
@@ -503,6 +546,7 @@ def export_excel(request: Optional[ExportRequest] = None):
         framework = request.framework
         analyses = request.analyses
         recs = request.recommendations or {}
+        cascade = request.cascade
     else:
         # Fall back to stored data
         if not framework_store:
@@ -512,6 +556,7 @@ def export_excel(request: Optional[ExportRequest] = None):
         framework = list(framework_store.values())[0]
         analyses = list(analysis_store.values())
         recs = recommendation_store
+        cascade = cascade_store.get('latest')
 
     try:
         # Create temp file for export
@@ -523,7 +568,7 @@ def export_excel(request: Optional[ExportRequest] = None):
             output_path = tmp.name
 
         # Generate Excel workbook
-        engine = ExcelExportEngine(framework, analyses, recs)
+        engine = ExcelExportEngine(framework, analyses, recs, cascade)
         engine.generate_workbook(output_path)
 
         return FileResponse(
@@ -545,6 +590,7 @@ def export_pdf(request: Optional[ExportRequest] = None):
         framework = request.framework
         analyses = request.analyses
         recs = request.recommendations or {}
+        cascade = request.cascade
     else:
         # Fall back to stored data
         if not framework_store:
@@ -554,6 +600,7 @@ def export_pdf(request: Optional[ExportRequest] = None):
         framework = list(framework_store.values())[0]
         analyses = list(analysis_store.values())
         recs = recommendation_store
+        cascade = cascade_store.get('latest')
 
     try:
         # Create temp file for export
@@ -565,7 +612,7 @@ def export_pdf(request: Optional[ExportRequest] = None):
             output_path = tmp.name
 
         # Generate PDF report
-        engine = PDFExportEngine(framework, analyses, recs)
+        engine = PDFExportEngine(framework, analyses, recs, cascade)
         engine.generate_report(output_path)
 
         return FileResponse(

@@ -320,7 +320,7 @@ class ClaudeClient:
             'job': {'title': role.get('jobTitle'), 'department': role.get('department')},
             'strategyItems': [{'id': i.id, 'text': i.text} for i in items],
             'goals': [{'goalId': g['goalId'], 'text': g['goalText'], 'gaps': g['gaps'],
-                       'alreadyLinkedTo': g['alignedObjectives']} for g in goals],
+                       'alreadyLinkedTo': g['alignedObjectives'] or [i for i in [g.get('reachesUnsaid')] if i]} for g in goals],
         }, ensure_ascii=False, indent=1)
         return self.complete_json(prompt, ADVICE_PROMPT, ADVICE_SCHEMA)['suggestions']
 

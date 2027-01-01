@@ -79,7 +79,11 @@ def split_goals(document_text: str, context: Optional[Dict[str, Any]] = None) ->
         # The table reader writes this when a person's goal cells are all empty
         rows = [g for g in structured
                 if str(g.get('goalText') or '').strip() not in ('', '(No goals defined in source data)')]
-        return [_goal(i, g['goalText'], g.get('weight'), g.get('category')) for i, g in enumerate(rows, 1)]
+        goals = [_goal(i, g['goalText'], g.get('weight'), g.get('category')) for i, g in enumerate(rows, 1)]
+        for goal, row in zip(goals, rows):
+            if row.get('cascade'):
+                goal['cascade'] = row['cascade']
+        return goals
 
     together = split_cell(document_text)
     if len(together) > 1 and len(document_text.strip().splitlines()) == 1:

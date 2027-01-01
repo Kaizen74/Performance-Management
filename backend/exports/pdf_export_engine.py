@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape
 
 from scoring.rubric import plural
 
-from .notes import ADVISORY, how_scored
+from .notes import ADVISORY, KPI_LABELS, STEP_LABELS, how_scored
 
 
 def _text(value: Any, limit: int = 0) -> str:
@@ -59,7 +59,8 @@ class PDFExportEngine:
         self,
         strategic_framework: Dict[str, Any],
         analysis_results: List[Dict[str, Any]],
-        recommendations: Optional[Dict[str, Dict[str, Any]]] = None
+        recommendations: Optional[Dict[str, Dict[str, Any]]] = None,
+        cascade: Optional[Dict[str, Any]] = None
     ):
         """
         Initialize the PDF export engine.
@@ -72,6 +73,7 @@ class PDFExportEngine:
         self.framework = strategic_framework
         self.results = analysis_results
         self.recommendations = recommendations or {}
+        self.cascade = cascade
         self.styles = getSampleStyleSheet()
         self._setup_styles()
 
@@ -159,6 +161,11 @@ class PDFExportEngine:
 
         # Portfolio Strategic Analysis (Coherence)
         story.extend(self._create_portfolio_strategic_analysis())
+
+        # Line of sight
+        if self.cascade:
+            story.append(PageBreak())
+            story.extend(self._create_line_of_sight_section())
 
         # Recommendations overview
         if self.recommendations:
@@ -553,7 +560,7 @@ class PDFExportEngine:
         summary = (
             f"{portfolio_coherence['total_strategic_drivers']} of {total_goals} goals ({strategic_pct}%) are linked to the "
             f"strategy and state a result. {plural(portfolio_coherence['total_busy_work'], 'is', 'are')} linked but without a result, "
-            f"{plural(portfolio_coherence['total_rogue_projects'], 'states', 'state')} a result with no link we could find, and "
+            f"{plural(portfolio_coherence['total_rogue_projects'], 'states', 'state')} a result with no link in the wording, and "
             f"{plural(portfolio_coherence['total_distractions'], 'has', 'have')} neither."
         )
 
@@ -565,8 +572,12 @@ class PDFExportEngine:
 
         actions = []
         if portfolio_coherence['total_busy_work'] > 0:
-            actions.append(f"Ask what result is expected from {plural(portfolio_coherence['total_busy_work'], 'goal')} that only name an activity")
-        unlinked = portfolio_coherence['total_rogue_projects'] + portfolio_coherence['total_distractions']
+            actions.append(f"Ask what result is expected from {plural(portfolio_coherence['total_busy_work'], 'goal that only names', 'goals that only name')} an activity")
+        scored = [g for a in self.results for g in a.get('goals', []) if g.get('assessed')]
+        unsaid = sum(bool(g.get('reachesUnsaid')) for g in scored)
+        unlinked = portfolio_coherence['total_rogue_projects'] + portfolio_coherence['total_distractions'] - unsaid
+        if unsaid > 0:
+            actions.append(f"Reword {plural(unsaid, 'goal')} so that the link to a KPI shows in the goal itself")
         if unlinked > 0:
             actions.append(f"Agree which KPI or priority {plural(unlinked, 'unlinked goal supports', 'unlinked goals support')}, or whether to drop them")
         if not actions:
@@ -575,6 +586,40 @@ class PDFExportEngine:
         for i, action in enumerate(actions, 1):
             elements.append(Paragraph(f"{i}. {action}", self.styles['CustomBodyText']))
 
+        return elements
+
+    def _create_line_of_sight_section(self) -> List:
+        """How goals connect to each other and up to the strategy."""
+        body, small, heading = self.styles['CustomBodyText'], self.styles['SmallText'], self.styles['SubSection']
+        summary = self.cascade['summary']
+        grid = [
+            ('BACKGROUND', (0, 0), (-1, 0), self.COLORS['header']), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'), ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('GRID', (0, 0), (-1, -1), 0.5, colors.gray),
+        ]
+        cell = ParagraphStyle('Cell', parent=self.styles['Normal'], fontSize=9, leading=11)
+        elements = [
+            Paragraph('Line of Sight', self.styles['SectionHeader']),
+            Paragraph(f"{summary['reachStrategy']} of {plural(summary['goals'], 'goal')} reach a KPI or priority with every "
+                      'step shown.', body),
+            Paragraph('How goals were passed on', heading),
+            Table([['Step up', 'Goals']] + [[STEP_LABELS[l], str(n)] for l, n in summary['labels'].items()],
+                  colWidths=[3*inch, 1*inch], style=TableStyle(grid)),
+            Paragraph('Who owns each KPI', heading),
+        ]
+        rows = [['KPI or priority', 'Status', 'Owner', 'Others']]
+        for kpi in self.cascade['kpis']:
+            others = kpi['contributors'] + kpi['monitors'] + kpi['roleNotStated']
+            rows.append([Paragraph(_text(text), cell) for text in (
+                f"{kpi['id']}: {kpi['text']}", KPI_LABELS[kpi['status']], ', '.join(kpi['owners']),
+                ', '.join(others[:4]) + (f' and {len(others) - 4} more' if len(others) > 4 else ''))])
+        elements.append(Table(rows, colWidths=[2.9*inch, 1.3*inch, 1.3*inch, 1.5*inch], repeatRows=1, style=TableStyle(grid)))
+        waiting = [p for p in self.cascade['partnerships'] if p['status'] == 'one_sided']
+        if waiting:
+            elements.append(Paragraph('Shared work not yet confirmed', heading))
+            elements.extend(Paragraph(f"- {_text(p['to'])} has not listed {_text(p['from'])} in return.", body) for p in waiting[:10])
+            if len(waiting) > 10:
+                elements.append(Paragraph(f'... and {len(waiting) - 10} more. The Excel export has the full list.', small))
         return elements
 
     def _create_recommendations_section(self) -> List:
@@ -588,15 +633,14 @@ class PDFExportEngine:
             self.styles['CustomBodyText']
         ))
 
-        for result in self.results[:5]:  # Show first 5 employees
-            if 'error' in result:
-                continue
+        suggested = [r for r in self.results if 'error' not in r
+                     and self.recommendations.get(r.get('documentId', ''), {}).get('recommendations')]
+        if not suggested:
+            elements.append(Paragraph("None yet. Open a person's scorecard and choose Suggest better wording.", self.styles['CustomBodyText']))
 
+        for result in suggested[:5]:
             doc_id = result.get('documentId', '')
-            doc_recs = self.recommendations.get(doc_id, {}).get('recommendations', [])
-
-            if not doc_recs:
-                continue
+            doc_recs = self.recommendations[doc_id]['recommendations']
 
             metadata = result.get('employeeContext', {}) or result.get('employeeMetadata', {})
             name = metadata.get('employeeName', result.get('fileName', 'Unknown'))

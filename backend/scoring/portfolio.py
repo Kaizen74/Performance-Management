@@ -55,7 +55,7 @@ def describe_facts(facts: Dict[str, Any]) -> Dict[str, Any]:
     )
     narrative = [
         f"We read {plural(total, 'goal')} from {plural(facts['employees'], 'employee')}. {direct} would move a named KPI "
-        f"or priority, {plural(partly, 'sits', 'sit')} in the same area without saying how, and {plural(none, 'has', 'have')} no link we could find.",
+        f"or priority, {plural(partly, 'sits', 'sit')} in the same area without saying how, and {plural(none, 'has', 'have')} no link in the wording.",
         f"On wording, {plural(missing['outcome'], 'does', 'do')} not state a result, {plural(missing['measurable'], 'has', 'have')} no "
         f"target number and {plural(missing['timeBound'], 'has', 'have')} no date.",
         (f"{len(orphans)} of {len(facts['strategyItems'])} KPIs and priorities are in nobody's goals. Some may belong to "

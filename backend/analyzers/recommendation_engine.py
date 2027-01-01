@@ -34,6 +34,16 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
 
 
+def linked_ids(goal: Dict[str, Any]) -> List[str]:
+    """The KPIs a goal's words link to or, failing that, the one it reaches by the connections recorded."""
+    unsaid = goal.get('reachesUnsaid')
+    return goal['alignedObjectives'] or ([unsaid] if unsaid else [])
+
+
+def _because(goal: Dict[str, Any]) -> str:
+    return str((goal.get('cascade') or {}).get('because') or '').strip().rstrip('.')
+
+
 class BuiltInAdviser:
     """Writes suggestions from the gaps the scoring found, without AI."""
 
@@ -44,18 +54,22 @@ class BuiltInAdviser:
     def _suggest(self, goal: Dict[str, Any], names: Dict[str, str]) -> Dict[str, Any]:
         met = {name: c['met'] for name, c in goal['criteria'].items()}
         text = goal['goalText'].rstrip(' .')
+        aims = linked_ids(goal)
+        measure = names.get(aims[0]) if aims else None
         if not met['outcome']:
-            measure = names.get(goal['alignedObjectives'][0]) if goal['alignedObjectives'] else None
             text += f', so that {measure or "[the measure this should move]"} goes from [current level] to [target]'
         elif not met['measurable']:
             text += ' from [current level] to [target]'
         if not met['timeBound']:
             text += ' by [date]'
-        asked = (['link'] if not goal['links'] else []) + [c for c in ('specific', 'outcome', 'measurable', 'timeBound') if not met[c]]
+        if goal.get('reachesUnsaid') and met['outcome']:
+            # The link is recorded but the goal does not show it, so put it in the sentence
+            text += f", because {_because(goal) or f'[how this helps {measure}]'}"
+        asked = (['link'] if not aims else []) + [c for c in ('specific', 'outcome', 'measurable', 'timeBound') if not met[c]]
         return {
             'goalId': goal['goalId'], 'suggestedWording': text,
             'questions': [QUESTIONS[a] for a in asked[:3]] + [ALWAYS_ASK],
-            'itemIds': goal['alignedObjectives'], 'rationale': '',
+            'itemIds': aims, 'rationale': '',
         }
 
     def describe_portfolio(self, facts, sample_goals) -> Dict[str, Any]:
@@ -85,7 +99,7 @@ class GoalRecommendationEngine:
             if not suggestion:
                 continue
             linked = [known[i] for i in suggestion['itemIds'] if i in known]
-            allowed = ' '.join([goal['goalText'], *(i.full_text for i in linked)])
+            allowed = ' '.join([goal['goalText'], _because(goal), *(i.full_text for i in linked)])
             recommendations.append({
                 'recommendationId': f'R{len(recommendations) + 1}',
                 'goalId': goal['goalId'],

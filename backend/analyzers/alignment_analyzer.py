@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from scoring import RUBRIC_VERSION, score_employee, split_goals, strategy_items, verify_evidence
+from scoring import RUBRIC_VERSION, align_advice, build_cascade, score_employee, split_goals, strategy_items, verify_evidence
 from .claude_client import ClaudeClient
 
 
@@ -84,6 +84,7 @@ class AlignmentAnalyzer:
         context = {
             'employeeName': find('employeeName'), 'jobTitle': find('jobTitle'),
             'department': find('department'), 'seniorityLevel': find('seniorityLevel'),
+            'manager': find('manager'),
         }
         goals = employee.get('goalsWithWeights') or [g for g in document.get('goals') or [] if isinstance(g, dict)]
         if not any(context.values()) and not goals:
@@ -120,6 +121,12 @@ class AlignmentAnalyzer:
             'strategicCoverage': {},
             'recommendations': [],
         }
+
+    def get_cascade(self, analyses: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """How goals connect to each other and up to the strategy."""
+        cascade = build_cascade(self.items, analyses, self.client)
+        align_advice(analyses, cascade)
+        return cascade
 
     def get_gap_analysis(self, analyses: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Which KPIs and priorities nobody's goals support, and which goals support nothing."""
