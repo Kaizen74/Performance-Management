@@ -12,7 +12,7 @@ interface ExportState {
 }
 
 export function ExportPanel() {
-  const { goalAnalyses, strategicFramework, recommendations, setCurrentStep } = useAnalysis();
+  const { goalAnalyses, strategicFramework, recommendations, cascade, setCurrentStep } = useAnalysis();
   const [excelStatus, setExcelStatus] = useState<ExportStatus>('idle');
   const [pdfStatus, setPdfStatus] = useState<ExportStatus>('idle');
   const [exportState, setExportState] = useState<ExportState>({
@@ -79,6 +79,7 @@ export function ExportPanel() {
           framework: strategicFramework,
           analyses: goalAnalyses,
           recommendations: recsMap,
+          cascade,
         }),
       });
 
@@ -131,6 +132,7 @@ export function ExportPanel() {
           framework: strategicFramework,
           analyses: goalAnalyses,
           recommendations: recsMap,
+          cascade,
         }),
       });
 
@@ -238,7 +240,7 @@ export function ExportPanel() {
               <div>
                 <h4 className="font-medium text-slate-900">Master Excel Workbook</h4>
                 <p className="text-sm text-slate-500 mt-1">
-                  Six sheets covering every employee, with the words behind each score
+                  Every employee and goal, with the words behind each score
                 </p>
               </div>
               <div className="p-2 bg-green-100 rounded-lg">
@@ -252,6 +254,7 @@ export function ExportPanel() {
               <li>• Executive Summary with key metrics</li>
               <li>• Employee Details with all scores and adjustments</li>
               <li>• Goal Evidence: every goal, its link and the quoted words</li>
+              <li>• Line of Sight, KPI Owners and Shared Work: how goals connect</li>
               <li>• Alignment Matrix showing goal-objective mapping</li>
               <li>• Recommendations for each employee</li>
               <li>• Gap Analysis identifying coverage issues</li>
@@ -298,6 +301,7 @@ export function ExportPanel() {
               <li>• Tier distribution overview</li>
               <li>• Strategic framework summary</li>
               <li>• Gap analysis highlights</li>
+              <li>• Line of sight and KPI owners</li>
               <li>• Top recommendations</li>
             </ul>
             <button

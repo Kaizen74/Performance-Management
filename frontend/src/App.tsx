@@ -9,6 +9,7 @@ import { DocumentScorecard } from './components/DocumentScorecard';
 import { RecommendationsPanel } from './components/RecommendationsPanel';
 import { PortfolioRecommendationsPanel } from './components/PortfolioRecommendationsPanel';
 import { BenchmarkPanel } from './components/BenchmarkPanel';
+import { LineOfSightPanel } from './components/LineOfSightPanel';
 import { ExportPanel } from './components/ExportPanel';
 
 function AppContent() {
@@ -62,7 +63,6 @@ function AppContent() {
         {currentStep === 'apiConfig' && <APIKeyPanel />}
         {currentStep === 'uploadStrategy' && (
           <DocumentUploader
-            category="strategy"
             maxFiles={5}
             title="Upload Strategy Documents"
             description="Upload your organizational vision, mission, and strategy documents (PDF, DOCX, PPTX, XLSX)"
@@ -76,6 +76,7 @@ function AppContent() {
         {currentStep === 'documentDetail' && <DocumentScorecard />}
         {currentStep === 'recommendations' && <RecommendationsPanel />}
         {currentStep === 'benchmark' && <BenchmarkPanel />}
+        {currentStep === 'lineOfSight' && <LineOfSightPanel />}
         {currentStep === 'export' && <ExportPanel />}
       </main>
 
@@ -102,7 +103,7 @@ function StepIndicator({ currentStep }: { currentStep: string }) {
     {
       id: 'dashboard',
       label: 'Results',
-      analysisSteps: ['dashboard', 'documentDetail', 'recommendations', 'portfolioRecommendations', 'benchmark'],
+      analysisSteps: ['dashboard', 'documentDetail', 'recommendations', 'portfolioRecommendations', 'benchmark', 'lineOfSight'],
     },
     { id: 'export', label: 'Export', analysisSteps: ['export'] },
   ];

@@ -102,6 +102,8 @@ export interface AnalysedGoal {
   criteria: Partial<Record<Criterion, { met: boolean; quote: string; reason: string }>>;
   alignmentRationale: string;
   gaps: string[];
+  /** A KPI it reaches by the connections recorded, though its own words do not show it */
+  reachesUnsaid: string | null;
   quadrantClassification: {
     quadrant: Quadrant;
     points: number;
@@ -185,6 +187,67 @@ export interface ClaudeModel {
   keepsData: boolean;
 }
 
+export type StepLabel = 'translated' | 'copied' | 'drifted' | 'unlinked' | 'not_checked';
+
+/** One goal and how it connects to what is above it. */
+export interface CascadeGoal {
+  key: string;
+  documentId: string;
+  goalId: string;
+  code: string;
+  owner: string;
+  manager: string;
+  text: string;
+  role: 'own' | 'contribute' | 'monitor' | null;
+  because: string;
+  guardrail: string;
+  parent: { type: 'goal' | 'kpi'; id: string; key: string | null; text: string; owner: string | null; stated: boolean } | null;
+  label: StepLabel;
+  reason: string;
+  explainedByOwner: boolean;
+  proof: { goalQuote: string; parentQuote: string; reason: string } | null;
+  trail: Array<{ type: 'goal' | 'kpi'; id: string; text: string; owner: string | null }>;
+  lineOfSight: 'clear' | 'weak' | 'broken';
+  kpi: string | null;
+  suggestion: { id: string; text: string; owner: string } | null;
+  guardrailAdvice: string | null;
+}
+
+export interface CascadeKpi {
+  id: string;
+  text: string;
+  perspective: string;
+  status: 'owned' | 'several_owners' | 'no_owner' | 'untouched' | 'role_not_recorded';
+  owners: string[];
+  contributors: string[];
+  monitors: string[];
+  roleNotStated: string[];
+  goals: string[];
+}
+
+export interface Cascade {
+  /** Which of the optional columns the goals file used */
+  recorded: { parents: boolean; roles: boolean; partners: boolean };
+  summary: {
+    goals: number;
+    reachStrategy: number;
+    labels: Record<StepLabel, number>;
+    checked: number;
+    kpis: number;
+    kpisWithOneOwner: number;
+    kpisUntouched: number;
+    confirmedPartnerships: number;
+    unconfirmedPartnerships: number;
+    guardrailsMissing: number;
+  };
+  goals: CascadeGoal[];
+  kpis: CascadeKpi[];
+  partnerships: Array<{ from: string; to: string; status: 'confirmed' | 'one_sided'; goals: string[] }>;
+  issues: Array<{ goal: string; owner: string; text: string }>;
+  /** Set when some steps could not be read, for example because Anthropic was busy */
+  problem: string | null;
+}
+
 export type AnalysisStep =
   | 'apiConfig'
   | 'uploadStrategy'
@@ -196,6 +259,7 @@ export type AnalysisStep =
   | 'documentDetail'
   | 'recommendations'
   | 'benchmark'
+  | 'lineOfSight'
   | 'export';
 
 interface AnalysisState {
@@ -209,6 +273,7 @@ interface AnalysisState {
   goalAnalyses: GoalAnalysis[];
   /** People whose goals could not be analysed, and why */
   failedAnalyses: GoalAnalysis[];
+  cascade: Cascade | null;
   benchmark: BenchmarkResult | null;
   recommendations: Map<string, RecommendationSet>;
   currentStep: AnalysisStep;
@@ -221,11 +286,12 @@ interface AnalysisState {
 interface AnalysisContextType extends AnalysisState {
   setReader: (apiKey: string, model: ClaudeModel | null) => void;
   addStrategyDocument: (doc: ProcessedDocument) => void;
-  addGoalDocument: (doc: ProcessedDocument) => void;
-  removeDocument: (docId: string, type: 'strategy' | 'goals') => void;
+  /** Replaces the previous file, as the server does */
+  setGoalDocuments: (docs: ProcessedDocument[]) => void;
+  removeDocument: (docId: string) => void;
   setStrategicFramework: (framework: StrategicFramework) => void;
   /** Replaces the previous run, so nobody is counted twice */
-  setGoalAnalyses: (analyses: GoalAnalysis[]) => void;
+  setGoalAnalyses: (analyses: GoalAnalysis[], cascade: Cascade | null) => void;
   setBenchmark: (result: BenchmarkResult) => void;
   addRecommendations: (docId: string, recs: RecommendationSet) => void;
   setCurrentStep: (step: AnalysisStep) => void;
@@ -256,6 +322,7 @@ const initialState: AnalysisState = {
   strategicFramework: null,
   goalAnalyses: [],
   failedAnalyses: [],
+  cascade: null,
   benchmark: null,
   recommendations: new Map(),
   currentStep: 'apiConfig',
@@ -281,19 +348,14 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const addGoalDocument = useCallback((doc: ProcessedDocument) => {
-    setState(prev => ({
-      ...prev,
-      goalDocuments: [...prev.goalDocuments, doc],
-    }));
+  const setGoalDocuments = useCallback((docs: ProcessedDocument[]) => {
+    setState(prev => ({ ...prev, goalDocuments: docs }));
   }, []);
 
-  const removeDocument = useCallback((docId: string, type: 'strategy' | 'goals') => {
+  const removeDocument = useCallback((docId: string) => {
     setState(prev => ({
       ...prev,
-      [type === 'strategy' ? 'strategyDocuments' : 'goalDocuments']:
-        prev[type === 'strategy' ? 'strategyDocuments' : 'goalDocuments']
-          .filter(d => d.documentId !== docId),
+      strategyDocuments: prev.strategyDocuments.filter(d => d.documentId !== docId),
     }));
   }, []);
 
@@ -301,11 +363,12 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     setState(prev => ({ ...prev, strategicFramework: framework }));
   }, []);
 
-  const setGoalAnalyses = useCallback((analyses: GoalAnalysis[]) => {
+  const setGoalAnalyses = useCallback((analyses: GoalAnalysis[], cascade: Cascade | null) => {
     setState(prev => ({
       ...prev,
       goalAnalyses: analyses.filter(a => !a.error),
       failedAnalyses: analyses.filter(a => a.error),
+      cascade,
       benchmark: null,
       recommendations: new Map(),
       selectedDocumentId: null,
@@ -359,7 +422,7 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     ...state,
     setReader,
     addStrategyDocument,
-    addGoalDocument,
+    setGoalDocuments,
     removeDocument,
     setStrategicFramework,
     setGoalAnalyses,

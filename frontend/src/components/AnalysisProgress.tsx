@@ -88,7 +88,7 @@ export function AnalysisProgress() {
       }
 
       const analysisResult = await goalsResponse.json();
-      setGoalAnalyses(analysisResult.analyses || []);
+      setGoalAnalyses(analysisResult.analyses || [], analysisResult.cascade ?? null);
       updateStep('analyze', 'complete');
       setProgress(100);
       setCurrentMessage('Analysis complete!');

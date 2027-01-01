@@ -10,7 +10,7 @@ const READERS: Array<{ id: Reader; title: string; points: string[] }> = [
     points: [
       'Reads for meaning, in any language',
       'Needs an Anthropic API key, which is charged per use',
-      'Strategy and goal text go to Anthropic. Employee names do not, unless a goal mentions one. Job title and department go only when you ask for suggestions.',
+      'Strategy and goal text go to Anthropic, including any reasons given in the "It moves because" column. Employee names do not, unless a goal mentions one. Job title and department go only when you ask for suggestions.',
     ],
   },
   {

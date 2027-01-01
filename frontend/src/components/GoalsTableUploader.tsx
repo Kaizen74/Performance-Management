@@ -23,8 +23,7 @@ interface GoalsTableResponse {
 export function GoalsTableUploader() {
   const {
     goalDocuments,
-    addGoalDocument,
-    removeDocument,
+    setGoalDocuments,
     setCurrentStep,
     setProcessing,
   } = useAnalysis();
@@ -82,9 +81,8 @@ export function GoalsTableUploader() {
       const result: GoalsTableResponse = await response.json();
       setUploadResult(result);
 
-      // Add each employee as a goal document to the context
-      for (const emp of result.employees) {
-        addGoalDocument({
+      setGoalDocuments(
+        result.employees.map((emp) => ({
           documentId: emp.documentId,
           fileName: `${emp.employeeName || 'Unknown'} (${file.name})`,
           documentType: 'goals',
@@ -100,8 +98,8 @@ export function GoalsTableUploader() {
             department: emp.department,
             seniorityLevel: emp.seniorityLevel,
           } as any,
-        });
-      }
+        }))
+      );
 
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : 'Upload failed');
@@ -111,8 +109,7 @@ export function GoalsTableUploader() {
   };
 
   const handleClearAll = () => {
-    // Remove all goal documents
-    goalDocuments.forEach(doc => removeDocument(doc.documentId, 'goals'));
+    setGoalDocuments([]);
     setUploadResult(null);
     setUploadError(null);
   };

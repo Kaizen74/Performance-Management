@@ -76,10 +76,13 @@ export function AlignmentDashboard() {
 
   const quadrants = countQuadrants(analyses);
   const totalGoals = Object.values(quadrants).reduce((sum, n) => sum + n, 0);
-  const unlinked = quadrants['Rogue Project'] + quadrants.Distraction;
+  const unsaid = analyses.flatMap((a) => a.goals).filter((g) => g.reachesUnsaid).length;
+  const unlinked = quadrants['Rogue Project'] + quadrants.Distraction - unsaid;
   const actions = [
     quadrants['Busy Work Trap'] > 0 &&
       `Ask what result is expected from the ${plural(quadrants['Busy Work Trap'], 'goal that describes', 'goals that describe')} an activity.`,
+    unsaid > 0 &&
+      `Reword ${plural(unsaid, 'goal')} so that the link to a KPI shows in the goal itself.`,
     unlinked > 0 &&
       `Agree which KPI or priority ${unlinked === 1 ? 'the unlinked goal' : `each of the ${unlinked} unlinked goals`} supports, or whether to drop it.`,
   ].filter(Boolean);
@@ -336,6 +339,12 @@ export function AlignmentDashboard() {
           View Strategic Framework
         </button>
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => setCurrentStep('lineOfSight')}
+            className="px-4 py-2 border border-brand-primary text-brand-primary rounded-lg hover:bg-brand-subtle transition-colors"
+          >
+            Line of Sight
+          </button>
           <button
             onClick={() => setCurrentStep('portfolioRecommendations')}
             className="px-4 py-2 border border-indigo-600 text-indigo-600 rounded-lg hover:bg-indigo-50 transition-colors"

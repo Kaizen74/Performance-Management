@@ -3,29 +3,22 @@ import { useAnalysis } from '../contexts/AnalysisContext';
 import { TemplateLinks } from './TemplateLinks';
 
 interface DocumentUploaderProps {
-  category: 'strategy' | 'goals';
   maxFiles: number;
   title: string;
   description: string;
 }
 
-export function DocumentUploader({ category, maxFiles, title, description }: DocumentUploaderProps) {
+export function DocumentUploader({ maxFiles, title, description }: DocumentUploaderProps) {
   const {
-    strategyDocuments,
-    goalDocuments,
-    addStrategyDocument,
-    addGoalDocument,
+    strategyDocuments: documents,
+    addStrategyDocument: addDocument,
     removeDocument,
     setCurrentStep,
-    setProcessing,
   } = useAnalysis();
 
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-
-  const documents = category === 'strategy' ? strategyDocuments : goalDocuments;
-  const addDocument = category === 'strategy' ? addStrategyDocument : addGoalDocument;
 
   const handleDrop = useCallback(
     async (e: React.DragEvent) => {
@@ -70,7 +63,7 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
 
         // The first file starts a new set; the rest join it
         const add = documents.length + index > 0;
-        const response = await fetch(`/api/upload/${category}?add=${add}`, {
+        const response = await fetch(`/api/upload/strategy?add=${add}`, {
           method: 'POST',
           body: formData,
         });
@@ -86,7 +79,7 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
         const processedDoc = {
           documentId: result.documentId,
           fileName: result.fileName,
-          documentType: category,
+          documentType: 'strategy',
           extractedText: '', // Full text stored in backend
           structuredSections: [],
           metadata: {
@@ -119,24 +112,15 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
       console.error('Failed to delete document from backend:', error);
     }
     // Remove from local state regardless
-    removeDocument(docId, category);
+    removeDocument(docId);
   };
 
   const handleNext = () => {
-    if (category === 'strategy') {
-      setCurrentStep('uploadGoals');
-    } else {
-      setCurrentStep('processing');
-      setProcessing(true, 'Starting analysis...');
-    }
+    setCurrentStep('uploadGoals');
   };
 
   const handleBack = () => {
-    if (category === 'strategy') {
-      setCurrentStep('apiConfig');
-    } else {
-      setCurrentStep('uploadStrategy');
-    }
+    setCurrentStep('apiConfig');
   };
 
   return (
@@ -152,14 +136,14 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
           </div>
         )}
 
-        {category === 'strategy' && <TemplateLinks kind="strategy" />}
+        <TemplateLinks kind="strategy" />
 
         {/* Drop Zone */}
         <div
           onDrop={handleDrop}
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
           onDragLeave={() => setDragOver(false)}
-          data-testid={`${category}-upload`}
+          data-testid="strategy-upload"
           className={`
             border-2 border-dashed rounded-lg p-8 text-center transition-colors
             ${dragOver
@@ -175,11 +159,11 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
             accept=".pdf,.docx,.pptx,.xlsx"
             onChange={handleFileSelect}
             className="hidden"
-            id={`file-upload-${category}`}
+            id="file-upload-strategy"
             disabled={documents.length >= maxFiles || uploading}
           />
           <label
-            htmlFor={`file-upload-${category}`}
+            htmlFor="file-upload-strategy"
             className="cursor-pointer"
           >
             <UploadIcon className="w-12 h-12 text-slate-400 mx-auto mb-4" />
@@ -248,7 +232,7 @@ export function DocumentUploader({ category, maxFiles, title, description }: Doc
               }
             `}
           >
-            {category === 'strategy' ? 'Next: Upload Goals' : 'Start Analysis'}
+            Next: Upload Goals
           </button>
         </div>
       </div>

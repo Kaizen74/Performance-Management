@@ -1,4 +1,5 @@
-import { useAnalysis, AnalysedGoal } from '../contexts/AnalysisContext';
+import { useAnalysis, AnalysedGoal, CascadeGoal } from '../contexts/AnalysisContext';
+import { STEP_LABELS, trailText } from '../lib/cascade';
 import { CRITERIA, LINK_LABELS, QUADRANTS, plural } from '../lib/scoring';
 import { ScoringNote } from './ScoringNote';
 
@@ -12,7 +13,7 @@ const PERSPECTIVES = [
 const CARD = 'bg-white rounded-lg shadow-sm border border-slate-200 p-6';
 
 export function DocumentScorecard() {
-  const { selectedDocumentId, goalAnalyses, setCurrentStep, selectDocument } = useAnalysis();
+  const { selectedDocumentId, goalAnalyses, cascade, setCurrentStep, selectDocument } = useAnalysis();
   const analysis = goalAnalyses.find((a) => a.documentId === selectedDocumentId);
 
   const backToDashboard = () => {
@@ -77,7 +78,13 @@ export function DocumentScorecard() {
           Quoted words are copied from the goal and the strategy, so you can check every link yourself.
         </p>
         <ol className="divide-y divide-slate-200">
-          {analysis.goals.map((goal) => <GoalRow key={goal.goalId} goal={goal} />)}
+          {analysis.goals.map((goal) => (
+            <GoalRow
+              key={goal.goalId}
+              goal={goal}
+              step={cascade?.goals.find((g) => g.documentId === analysis.documentId && g.goalId === goal.goalId)}
+            />
+          ))}
         </ol>
         <p className="text-sm text-slate-600 border-t border-slate-200 pt-4">
           Two things the text cannot show are left to the manager: whether each goal is achievable, and whether it is
@@ -142,7 +149,7 @@ export function DocumentScorecard() {
   );
 }
 
-function GoalRow({ goal }: { goal: AnalysedGoal }) {
+function GoalRow({ goal, step }: { goal: AnalysedGoal; step?: CascadeGoal }) {
   const link = LINK_LABELS[goal.linkStrength];
   return (
     <li className="py-5" data-testid="goal-row">
@@ -207,6 +214,19 @@ function GoalRow({ goal }: { goal: AnalysedGoal }) {
               {l.reason && <p className="mt-1 text-slate-600">{l.reason}</p>}
             </div>
           ))}
+
+          {step?.parent?.stated && (
+            <p className="mt-3 text-sm text-slate-700">
+              <span className="font-medium">Line of sight:</span> {trailText(step)}.{' '}
+              <span aria-hidden="true">{STEP_LABELS[step.label].symbol} </span>
+              {STEP_LABELS[step.label].label}. {step.reason}
+            </p>
+          )}
+          {step?.guardrailAdvice && (
+            <p className="mt-2 text-sm text-slate-700">
+              <span className="font-medium">Guardrail:</span> {step.guardrailAdvice}
+            </p>
+          )}
 
           {goal.gaps.length > 0 && (
             <p className="mt-3 text-sm text-slate-700">
