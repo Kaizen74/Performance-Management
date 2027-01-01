@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { useAnalysis } from '../contexts/AnalysisContext';
+import { AnalysisStep, useAnalysis } from '../contexts/AnalysisContext';
 import { CoverageBars } from './charts/CoverageBars';
 import { ScoringNote } from './ScoringNote';
-import { PortfolioRanking } from './charts/PortfolioRanking';
+import { PeopleList } from './PeopleList';
 import {
   categorizeSeniority,
   SENIORITY_LABELS,
   SENIORITY_FILTER_ORDER,
   type SeniorityFilter,
 } from '../lib/seniority';
-import { QUADRANTS, average, coherenceVerdict, countQuadrants, plural } from '../lib/scoring';
+import { LINK_LABELS, QUADRANTS, average, coherenceVerdict, countQuadrants, plural } from '../lib/scoring';
 
 export function AlignmentDashboard() {
   const {
@@ -69,10 +69,10 @@ export function AlignmentDashboard() {
     total: objectives.length,
   }));
 
-  const tierDist = { high: 0, moderate: 0, low: 0 };
-  analyses.forEach((a) => {
-    tierDist[calculateTier(a.overallAlignmentScore, a.overallQualityScore).tier]++;
-  });
+  const allGoals = analyses.flatMap((a) => a.goals).filter((g) => g.assessed);
+  const byLink = (['direct', 'partial', 'none'] as const).map((strength) => ({
+    ...LINK_LABELS[strength], count: allGoals.filter((g) => g.linkStrength === strength).length,
+  }));
 
   const quadrants = countQuadrants(analyses);
   const totalGoals = Object.values(quadrants).reduce((sum, n) => sum + n, 0);
@@ -173,49 +173,25 @@ export function AlignmentDashboard() {
 
       <ScoringNote />
 
-      {/* Tier Distribution */}
+      {/* Goals are counted here, not people, so nobody is put in a band */}
       <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-        <h3 className="text-lg font-semibold text-slate-900 mb-4">
-          Alignment Distribution
-        </h3>
-        <div className="flex items-center space-x-4">
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-sm text-slate-600">Strong Fit</span>
-              <span className="text-sm font-medium text-teal-600">{tierDist.high}</span>
+        <h3 className="text-lg font-semibold text-slate-900 mb-4">Goals by link to the strategy</h3>
+        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {byLink.map(({ label, symbol, count }, i) => (
+            <div key={label}>
+              <div className="flex items-center justify-between mb-1 text-sm">
+                <dt className="text-slate-700"><span aria-hidden="true">{symbol} </span>{label}</dt>
+                <dd className="font-medium text-slate-900 tabular-nums">{count} of {allGoals.length}</dd>
+              </div>
+              <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden" aria-hidden="true">
+                <div
+                  className={`h-full rounded-full ${['bg-teal-500', 'bg-amber-400', 'bg-slate-400'][i]}`}
+                  style={{ width: `${(100 * count) / Math.max(allGoals.length, 1)}%` }}
+                />
+              </div>
             </div>
-            <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-teal-500 rounded-full"
-                style={{ width: `${(tierDist.high / Math.max(analyses.length, 1)) * 100}%` }}
-              />
-            </div>
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-sm text-slate-600">Partial</span>
-              <span className="text-sm font-medium text-amber-600">{tierDist.moderate}</span>
-            </div>
-            <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-amber-400 rounded-full"
-                style={{ width: `${(tierDist.moderate / Math.max(analyses.length, 1)) * 100}%` }}
-              />
-            </div>
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-sm text-slate-600">Needs Work</span>
-              <span className="text-sm font-medium text-rose-600">{tierDist.low}</span>
-            </div>
-            <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-rose-500 rounded-full"
-                style={{ width: `${(tierDist.low / Math.max(analyses.length, 1)) * 100}%` }}
-              />
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
       </div>
 
       {/* Portfolio Coherence Summary */}
@@ -323,42 +299,32 @@ export function AlignmentDashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-start">
         <div className="lg:col-span-2"><CoverageBars data={coverage} /></div>
         <div className="lg:col-span-3">
-        <PortfolioRanking
-          documents={analyses}
-          onSelectDocument={handleSelectDocument}
-        />
+          <PeopleList people={analyses} onOpen={handleSelectDocument} />
         </div>
       </div>
 
-      {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white rounded-lg shadow-sm border border-slate-200 p-6">
-        <button
-          onClick={() => setCurrentStep('framework')}
-          className="text-slate-600 hover:text-slate-800 transition-colors"
-        >
-          View Strategic Framework
-        </button>
-        <div className="flex flex-wrap items-center gap-3">
+      <nav aria-label="What to do with these results" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {NEXT.map(({ step, title, text }) => (
           <button
-            onClick={() => setCurrentStep('lineOfSight')}
-            className="px-4 py-2 border border-brand-primary text-brand-primary rounded-lg hover:bg-brand-subtle transition-colors"
+            key={step}
+            type="button"
+            onClick={() => setCurrentStep(step)}
+            className="text-left bg-white rounded-lg border border-slate-200 p-5 hover:border-brand-primary hover:bg-brand-subtle transition-colors"
           >
-            Line of Sight
+            <span className="block font-semibold text-brand-primary">{title}</span>
+            <span className="block text-sm text-slate-600 mt-1">{text}</span>
           </button>
-          <button
-            onClick={() => setCurrentStep('portfolioRecommendations')}
-            className="px-4 py-2 border border-indigo-600 text-indigo-600 rounded-lg hover:bg-indigo-50 transition-colors"
-          >
-            Portfolio Recommendations
-          </button>
-          <button
-            onClick={() => setCurrentStep('export')}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-          >
-            Export Reports
-          </button>
-        </div>
-      </div>
+        ))}
+      </nav>
     </div>
   );
 }
+
+const NEXT: Array<{ step: AnalysisStep; title: string; text: string }> = [
+  { step: 'teamReview', title: 'Team Reviews', text: 'What each manager should ask, and what was agreed' },
+  { step: 'lineOfSight', title: 'Line of Sight', text: 'How goals connect, and who owns each KPI' },
+  { step: 'recheck', title: 'Quarterly Check', text: 'Save today, and see what moved since last time' },
+  { step: 'portfolioRecommendations', title: 'Group Summary', text: 'Themes, gaps and actions for the whole group' },
+  { step: 'framework', title: 'Strategic Framework', text: 'The KPIs and priorities the app read' },
+  { step: 'export', title: 'Export Reports', text: 'Excel for details, PDF for leaders' },
+];

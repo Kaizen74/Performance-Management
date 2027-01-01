@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { apiLink } from '../lib/api';
 import { useAnalysis, Cascade, CascadeGoal, CascadeKpi, StepLabel } from '../contexts/AnalysisContext';
 import { KPI_LABELS, ROLE_LABELS, STEP_LABELS, trailText } from '../lib/cascade';
 import { plural } from '../lib/scoring';
@@ -147,7 +148,7 @@ function CompleteFile({ recorded }: { recorded: Cascade['recorded'] }) {
       </p>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 mt-4">
         <a
-          href="/api/cascade/workbook"
+          href={apiLink('/cascade/workbook')}
           download
           className="inline-flex px-4 py-2 rounded-lg border border-brand-primary text-sm font-medium text-brand-primary bg-white hover:bg-brand-subtle transition-colors"
         >

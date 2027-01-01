@@ -5,17 +5,7 @@ export interface ProcessedDocument {
   documentId: string;
   fileName: string;
   documentType: 'strategy' | 'goals';
-  extractedText: string;
-  structuredSections: Array<{
-    heading: string;
-    content: string;
-    hierarchy: number;
-  }>;
-  metadata: {
-    pageCount: number;
-    wordCount: number;
-    extractionTimestamp: string;
-  };
+  metadata?: { pageCount: number; wordCount: number };
 }
 
 export interface StrategicObjective {
@@ -141,21 +131,20 @@ export interface GoalAnalysis {
   scoring: { method: 'builtin' | 'claude'; model: string | null; rubricVersion: string };
 }
 
-export interface GoalRecommendation {
-  recommendationId: string;
+export interface CoachingGoal {
   goalId: string;
-  originalGoal: string;
-  originalClassification: Quadrant;
+  goalText: string;
+  strengths: string[];
   gaps: string[];
-  suggestedWording: string;
   questions: string[];
   links: Array<{ itemId: string; itemText: string }>;
-  rationale: string;
 }
 
-export interface RecommendationSet {
+/** Questions for one person. The app never writes the goal. */
+export interface CoachingSet {
   documentId: string;
-  recommendations: GoalRecommendation[];
+  goals: CoachingGoal[];
+  createdAt: string;
 }
 
 export interface Agreement {
@@ -248,6 +237,30 @@ export interface Cascade {
   problem: string | null;
 }
 
+/** How far a background analysis has got */
+export interface RunState {
+  status: 'none' | 'waiting' | 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+  stage: 'strategy' | 'goals' | 'cascade' | null;
+  done: number;
+  total: number;
+  error: string | null;
+  startedBy: string | null;
+  /** True when some people are already read and need not be read again */
+  canContinue: boolean;
+}
+
+/** Everything the server has saved for this workspace */
+export interface WorkspaceState {
+  strategyDocuments: ProcessedDocument[];
+  goalDocuments: ProcessedDocument[];
+  framework: StrategicFramework | null;
+  analyses: GoalAnalysis[];
+  cascade: Cascade | null;
+  coaching: Record<string, CoachingSet>;
+  benchmark: BenchmarkResult | null;
+  run: RunState;
+}
+
 export type AnalysisStep =
   | 'apiConfig'
   | 'uploadStrategy'
@@ -257,7 +270,10 @@ export type AnalysisStep =
   | 'portfolioRecommendations'
   | 'dashboard'
   | 'documentDetail'
-  | 'recommendations'
+  | 'coaching'
+  | 'teamReview'
+  | 'teamCard'
+  | 'recheck'
   | 'benchmark'
   | 'lineOfSight'
   | 'export';
@@ -267,6 +283,12 @@ interface AnalysisState {
   apiKey: string;
   /** The Claude model that reads the goals. Null with the built-in checker. */
   model: ClaudeModel | null;
+  /** False after opening saved work, because the key and choice are never saved */
+  readerChosen: boolean;
+  /** Where the Setup screen leads */
+  afterSetup: AnalysisStep;
+  /** True when the progress screen should start a run, not only follow one */
+  runRequested: boolean;
   strategyDocuments: ProcessedDocument[];
   goalDocuments: ProcessedDocument[];
   strategicFramework: StrategicFramework | null;
@@ -275,12 +297,11 @@ interface AnalysisState {
   failedAnalyses: GoalAnalysis[];
   cascade: Cascade | null;
   benchmark: BenchmarkResult | null;
-  recommendations: Map<string, RecommendationSet>;
+  coaching: Map<string, CoachingSet>;
+  /** The manager whose team is on screen */
+  teamManager: string | null;
   currentStep: AnalysisStep;
   selectedDocumentId: string | null;
-  isProcessing: boolean;
-  processingStep: string;
-  error: string | null;
 }
 
 interface AnalysisContextType extends AnalysisState {
@@ -289,16 +310,16 @@ interface AnalysisContextType extends AnalysisState {
   /** Replaces the previous file, as the server does */
   setGoalDocuments: (docs: ProcessedDocument[]) => void;
   removeDocument: (docId: string) => void;
-  setStrategicFramework: (framework: StrategicFramework) => void;
-  /** Replaces the previous run, so nobody is counted twice */
-  setGoalAnalyses: (analyses: GoalAnalysis[], cascade: Cascade | null) => void;
+  /** Shows what the server has saved */
+  restore: (saved: WorkspaceState, step?: AnalysisStep) => void;
+  /** Sends people to Setup if nobody has chosen who reads the goals. True if it did. */
+  needReader: (anyway?: boolean) => boolean;
+  requestRun: (requested: boolean) => void;
   setBenchmark: (result: BenchmarkResult) => void;
-  addRecommendations: (docId: string, recs: RecommendationSet) => void;
+  addCoaching: (found: CoachingSet) => void;
+  setTeamManager: (manager: string) => void;
   setCurrentStep: (step: AnalysisStep) => void;
   selectDocument: (docId: string | null) => void;
-  setProcessing: (isProcessing: boolean, step?: string) => void;
-  setError: (error: string | null) => void;
-  clearAll: () => void;
   calculateTier: (alignmentScore: number, qualityScore: number) => {
     tier: 'high' | 'moderate' | 'low';
     color: string;
@@ -317,6 +338,9 @@ try {
 const initialState: AnalysisState = {
   apiKey: '',
   model: null,
+  readerChosen: false,
+  afterSetup: 'uploadStrategy',
+  runRequested: false,
   strategyDocuments: [],
   goalDocuments: [],
   strategicFramework: null,
@@ -324,21 +348,23 @@ const initialState: AnalysisState = {
   failedAnalyses: [],
   cascade: null,
   benchmark: null,
-  recommendations: new Map(),
+  coaching: new Map(),
+  teamManager: null,
   currentStep: 'apiConfig',
   selectedDocumentId: null,
-  isProcessing: false,
-  processingStep: '',
-  error: null,
 };
 
 const AnalysisContext = createContext<AnalysisContextType | undefined>(undefined);
 
-export function AnalysisProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AnalysisState>(initialState);
+/** `start` is the first screen: managers begin with their team's review. */
+export function AnalysisProvider({ children, start = 'apiConfig' }: { children: ReactNode; start?: AnalysisStep }) {
+  const [state, setState] = useState<AnalysisState>({ ...initialState, currentStep: start });
 
   const setReader = useCallback((apiKey: string, model: ClaudeModel | null) => {
-    setState(prev => ({ ...prev, apiKey, model }));
+    setState(prev => ({
+      ...prev, apiKey, model, readerChosen: true, currentStep: prev.afterSetup, afterSetup: 'uploadStrategy',
+      runRequested: prev.afterSetup === 'processing',
+    }));
   }, []);
 
   const addStrategyDocument = useCallback((doc: ProcessedDocument) => {
@@ -359,32 +385,44 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const setStrategicFramework = useCallback((framework: StrategicFramework) => {
-    setState(prev => ({ ...prev, strategicFramework: framework }));
-  }, []);
-
-  const setGoalAnalyses = useCallback((analyses: GoalAnalysis[], cascade: Cascade | null) => {
+  const restore = useCallback((saved: WorkspaceState, step?: AnalysisStep) => {
+    const running = saved.run.status === 'running' || saved.run.status === 'waiting';
     setState(prev => ({
       ...prev,
-      goalAnalyses: analyses.filter(a => !a.error),
-      failedAnalyses: analyses.filter(a => a.error),
-      cascade,
-      benchmark: null,
-      recommendations: new Map(),
+      strategyDocuments: saved.strategyDocuments,
+      goalDocuments: saved.goalDocuments,
+      strategicFramework: saved.framework,
+      goalAnalyses: saved.analyses.filter(a => !a.error),
+      failedAnalyses: saved.analyses.filter(a => a.error),
+      cascade: saved.cascade,
+      coaching: new Map(Object.entries(saved.coaching)),
+      benchmark: saved.benchmark,
       selectedDocumentId: null,
+      currentStep: step ?? (
+        running || (saved.run.canContinue && !saved.analyses.length) ? 'processing' : saved.analyses.length ? 'dashboard' : 'apiConfig'),
     }));
+  }, []);
+
+  const needReader = useCallback((anyway = false) => {
+    if (state.readerChosen && !anyway) return false;
+    setState(prev => ({ ...prev, currentStep: 'apiConfig', afterSetup: 'processing' }));
+    return true;
+  }, [state.readerChosen]);
+
+  const requestRun = useCallback((runRequested: boolean) => {
+    setState(prev => ({ ...prev, runRequested }));
   }, []);
 
   const setBenchmark = useCallback((benchmark: BenchmarkResult) => {
     setState(prev => ({ ...prev, benchmark }));
   }, []);
 
-  const addRecommendations = useCallback((docId: string, recs: RecommendationSet) => {
-    setState(prev => {
-      const newRecs = new Map(prev.recommendations);
-      newRecs.set(docId, recs);
-      return { ...prev, recommendations: newRecs };
-    });
+  const addCoaching = useCallback((found: CoachingSet) => {
+    setState(prev => ({ ...prev, coaching: new Map(prev.coaching).set(found.documentId, found) }));
+  }, []);
+
+  const setTeamManager = useCallback((teamManager: string) => {
+    setState(prev => ({ ...prev, teamManager }));
   }, []);
 
   const setCurrentStep = useCallback((step: AnalysisStep) => {
@@ -393,18 +431,6 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
 
   const selectDocument = useCallback((docId: string | null) => {
     setState(prev => ({ ...prev, selectedDocumentId: docId }));
-  }, []);
-
-  const setProcessing = useCallback((isProcessing: boolean, step = '') => {
-    setState(prev => ({ ...prev, isProcessing, processingStep: step }));
-  }, []);
-
-  const setError = useCallback((error: string | null) => {
-    setState(prev => ({ ...prev, error }));
-  }, []);
-
-  const clearAll = useCallback(() => {
-    setState(prev => ({ ...initialState, apiKey: prev.apiKey, model: prev.model }));
   }, []);
 
   const calculateTier = useCallback((alignmentScore: number, qualityScore: number) => {
@@ -424,15 +450,14 @@ export function AnalysisProvider({ children }: { children: ReactNode }) {
     addStrategyDocument,
     setGoalDocuments,
     removeDocument,
-    setStrategicFramework,
-    setGoalAnalyses,
+    restore,
+    needReader,
+    requestRun,
     setBenchmark,
-    addRecommendations,
+    addCoaching,
+    setTeamManager,
     setCurrentStep,
     selectDocument,
-    setProcessing,
-    setError,
-    clearAll,
     calculateTier,
   };
 

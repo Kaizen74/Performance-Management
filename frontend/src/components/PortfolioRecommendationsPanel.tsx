@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { api, message } from '../lib/api';
 import { useAnalysis } from '../contexts/AnalysisContext';
 import { ScoringNote } from './ScoringNote';
 
@@ -67,16 +68,11 @@ export function PortfolioRecommendationsPanel() {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch('/api/recommendations/portfolio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey, model: model?.id }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail || 'The group summary could not be made.');
-      setRecommendations(data);
+      setRecommendations(await api<PortfolioRecommendations>('/recommendations/portfolio', {
+        method: 'POST', json: { api_key: apiKey, model: model?.id },
+      }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The group summary could not be made.');
+      setError(message(err));
     } finally {
       setLoading(false);
     }

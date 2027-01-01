@@ -1,5 +1,6 @@
 import { useState, FormEvent } from 'react';
 import { useAnalysis, Agreement, BenchmarkResult } from '../contexts/AnalysisContext';
+import { api, apiDownload, message } from '../lib/api';
 import { LINK_LABELS } from '../lib/scoring';
 
 const CARD = 'bg-white rounded-lg shadow-sm border border-slate-200 p-6';
@@ -20,16 +21,9 @@ export function BenchmarkPanel() {
   const downloadSheet = async () => {
     setProblem(null);
     try {
-      const response = await fetch('/api/benchmark/sheet');
-      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail);
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'goal_rating_sheet.xlsx';
-      link.click();
-      URL.revokeObjectURL(url);
+      await apiDownload('/benchmark/sheet', 'goal_rating_sheet.xlsx');
     } catch (e) {
-      setProblem((e instanceof Error && e.message) || 'The rating sheet could not be downloaded.');
+      setProblem(message(e));
     }
   };
 
@@ -42,12 +36,9 @@ export function BenchmarkPanel() {
     form.append('rater_a', files.a);
     form.append('rater_b', files.b);
     try {
-      const response = await fetch('/api/benchmark/compare', { method: 'POST', body: form });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.detail);
-      setBenchmark(data);
+      setBenchmark(await api<BenchmarkResult>('/benchmark/compare', { method: 'POST', form }));
     } catch (e) {
-      setProblem((e instanceof Error && e.message) || 'The sheets could not be compared.');
+      setProblem(message(e));
     } finally {
       setWorking(false);
     }

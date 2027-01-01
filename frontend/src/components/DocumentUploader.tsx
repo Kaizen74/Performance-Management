@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { api, message } from '../lib/api';
 import { useAnalysis } from '../contexts/AnalysisContext';
 import { TemplateLinks } from './TemplateLinks';
 
@@ -63,34 +64,15 @@ export function DocumentUploader({ maxFiles, title, description }: DocumentUploa
 
         // The first file starts a new set; the rest join it
         const add = documents.length + index > 0;
-        const response = await fetch(`/api/upload/strategy?add=${add}`, {
-          method: 'POST',
-          body: formData,
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.detail || `Failed to upload ${file.name}`);
-        }
-
-        const result = await response.json();
+        const result = await api<any>(`/upload/strategy?add=${add}`, { method: 'POST', form: formData });
 
         // Add the processed document to context
-        const processedDoc = {
+        addDocument({
           documentId: result.documentId,
           fileName: result.fileName,
           documentType: 'strategy',
-          extractedText: '', // Full text stored in backend
-          structuredSections: [],
-          metadata: {
-            pageCount: result.pageCount || 1,
-            wordCount: result.wordCount || 0,
-            extractionTimestamp: new Date().toISOString(),
-            sections: result.sections || 0,
-          },
-        };
-
-        addDocument(processedDoc as any);
+          metadata: { pageCount: result.pageCount || 1, wordCount: result.wordCount || 0 },
+        });
 
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : `Failed to upload ${file.name}`;
@@ -105,14 +87,11 @@ export function DocumentUploader({ maxFiles, title, description }: DocumentUploa
   const handleRemoveDocument = async (docId: string) => {
     try {
       // Delete from backend
-      await fetch(`/api/documents/${docId}`, {
-        method: 'DELETE',
-      });
+      await api(`/documents/${docId}`, { method: 'DELETE' });
+      removeDocument(docId);
     } catch (error) {
-      console.error('Failed to delete document from backend:', error);
+      setUploadError(message(error));
     }
-    // Remove from local state regardless
-    removeDocument(docId);
   };
 
   const handleNext = () => {
@@ -197,7 +176,7 @@ export function DocumentUploader({ maxFiles, title, description }: DocumentUploa
                         {doc.fileName}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {doc.metadata.wordCount} words, {doc.metadata.pageCount} pages
+                        {doc.metadata?.wordCount} words, {doc.metadata?.pageCount} pages
                       </p>
                     </div>
                   </div>

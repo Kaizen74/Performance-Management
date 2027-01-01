@@ -1,260 +1,122 @@
-import { useState, useEffect, useRef } from 'react';
-import { useAnalysis } from '../contexts/AnalysisContext';
+import { useEffect, useRef, useState } from 'react';
+import { RunState, useAnalysis, WorkspaceState } from '../contexts/AnalysisContext';
+import { api, message } from '../lib/api';
+import { Button, CARD, Problem } from './ui';
 
-interface Step {
-  id: string;
-  label: string;
-  status: 'pending' | 'active' | 'complete' | 'error';
-  error?: string;
-}
+const STAGES = [
+  { id: 'strategy', label: 'Read the strategy' },
+  { id: 'goals', label: "Check everyone's goals against it" },
+  { id: 'cascade', label: 'Connect the goals to each other' },
+] as const;
 
+const TITLES: Record<RunState['status'], string> = {
+  none: 'Starting', waiting: 'Waiting for another analysis to finish', running: 'Reading the goals', done: 'Finished',
+  failed: 'The analysis stopped', stopped: 'You stopped the analysis', interrupted: 'The analysis was interrupted',
+};
+
+/**
+ * Follows an analysis that runs on the server. Closing this page does not stop
+ * it, and anyone already read is kept if it does stop.
+ */
 export function AnalysisProgress() {
-  const {
-    apiKey,
-    model,
-    setCurrentStep,
-    setProcessing,
-    setStrategicFramework,
-    setGoalAnalyses,
-    setError,
-  } = useAnalysis();
+  const { apiKey, model, runRequested, requestRun, restore, needReader } = useAnalysis();
+  const [run, setRun] = useState<RunState | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const starting = useRef(false);
 
-  const [steps, setSteps] = useState<Step[]>([
-    { id: 'synthesize', label: 'Read the strategy', status: 'pending' },
-    { id: 'analyze', label: 'Check each goal against it', status: 'pending' },
-  ]);
-
-  const [progress, setProgress] = useState(0);
-  const [currentMessage, setCurrentMessage] = useState('Initializing analysis...');
-  const [failed, setFailed] = useState(false);
-  const analysisStarted = useRef(false);
-
-  const updateStep = (stepId: string, status: Step['status'], error?: string) => {
-    setSteps(prev => prev.map(s =>
-      s.id === stepId ? { ...s, status, error } : s
-    ));
+  const start = async () => {
+    setProblem(null);
+    try {
+      setRun(await api<RunState>('/analyze', { method: 'POST', json: { api_key: apiKey, model: model?.id } }));
+    } catch (error) {
+      setProblem(message(error));
+    }
+    requestRun(false);
+    starting.current = false;
   };
 
   useEffect(() => {
-    if (analysisStarted.current) return;
-    analysisStarted.current = true;
+    if (!runRequested || starting.current) return;
+    starting.current = true;
+    start();
+  }, [runRequested]);
 
-    runAnalysis();
-  }, []);
-
-  const runAnalysis = async () => {
-    setFailed(false);
-    setError(null);
-    setSteps(prev => prev.map(s => ({ ...s, status: 'pending', error: undefined })));
-    try {
-      // Step 1: Synthesize Strategic Framework
-      setProgress(10);
-      updateStep('synthesize', 'active');
-      setCurrentMessage('Listing the KPIs and priorities in your documents...');
-
-      const strategyResponse = await fetch('/api/analyze/strategy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: apiKey, model: model?.id }),
-      });
-
-      if (!strategyResponse.ok) {
-        const errorData = await strategyResponse.json().catch(() => ({}));
-        throw new Error(errorData.detail || 'The strategy could not be read.');
+  const active = run?.status === 'running' || run?.status === 'waiting';
+  useEffect(() => {
+    if (runRequested || (run && !active)) return;
+    let cancelled = false;
+    const look = async () => {
+      try {
+        const now = await api<RunState>('/analyze');
+        if (cancelled) return;
+        setProblem(null);
+        if (now.status === 'done') {
+          const state = await api<WorkspaceState>('/workspace');
+          if (!cancelled) restore(state, 'framework');
+          return;
+        }
+        setRun(now);
+      } catch (error) {
+        // Keep looking. The run carries on without this page.
+        if (!cancelled) setProblem(message(error));
       }
+    };
+    look();
+    const timer = setInterval(look, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [runRequested, active]);
 
-      const framework = await strategyResponse.json();
-      setStrategicFramework(framework);
-      updateStep('synthesize', 'complete');
-      setProgress(40);
-
-      // Step 2: Analyze Goal Alignment
-      updateStep('analyze', 'active');
-      setCurrentMessage('Looking for links between goals and the strategy...');
-
-      const goalsResponse = await fetch('/api/analyze/goals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: apiKey,
-          model: model?.id,
-          framework_id: framework.metadata?.frameworkId,
-        }),
-      });
-
-      if (!goalsResponse.ok) {
-        const errorData = await goalsResponse.json().catch(() => ({}));
-        throw new Error(errorData.detail || 'The goals could not be checked.');
-      }
-
-      const analysisResult = await goalsResponse.json();
-      setGoalAnalyses(analysisResult.analyses || [], analysisResult.cascade ?? null);
-      updateStep('analyze', 'complete');
-      setProgress(100);
-      setCurrentMessage('Analysis complete!');
-
-      // Navigate to results after a brief delay
-      setTimeout(() => {
-        setProcessing(false);
-        setCurrentStep('framework');
-      }, 1000);
-
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Analysis failed';
-      setError(errorMessage);
-      setCurrentMessage('The analysis stopped before it finished.');
-      setFailed(true);
-
-      // Mark current active step as error
-      setSteps(prev => prev.map(s =>
-        s.status === 'active' ? { ...s, status: 'error', error: errorMessage } : s
-      ));
-    }
-  };
+  const again = () => (needReader() ? undefined : start());
+  const stage = STAGES.findIndex((s) => s.id === run?.stage);
+  const share = run?.total ? Math.round((100 * run.done) / run.total) : 0;
 
   return (
-    <div className="max-w-xl mx-auto">
-      <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-8">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-100 rounded-full mb-4">
-            {failed ? (
-              <XIcon className="w-8 h-8 text-rose-600" />
-            ) : progress < 100 ? (
-              <SpinnerIcon className="w-8 h-8 text-blue-600 animate-spin" />
-            ) : (
-              <CheckIcon className="w-8 h-8 text-green-600" />
-            )}
-          </div>
-          <h2 className="text-xl font-semibold text-slate-900">
-            {failed ? 'Analysis Stopped' : progress < 100 ? 'Analyzing Documents' : 'Analysis Complete'}
-          </h2>
-          <p className="text-slate-500 mt-1 text-sm">
-            {currentMessage}
-          </p>
-        </div>
+    <div className={`${CARD} max-w-xl mx-auto sm:p-8`} data-testid="analysis-progress">
+      <h2 className="text-xl font-semibold text-slate-900" role="status">{TITLES[run?.status ?? 'none']}</h2>
+      {active && (
+        <p className="text-slate-600 mt-1">You can close this page. The analysis carries on, and the results will be here when you come back.</p>
+      )}
+      {run && !active && run.canContinue && (
+        <p className="text-slate-600 mt-1">{run.done} of {run.total} people are done and kept. Continuing reads only the others.</p>
+      )}
 
-        {/* Progress Bar */}
-        <div className="mb-8">
-          <div className="flex justify-between text-sm text-slate-600 mb-2">
-            <span>Progress</span>
-            <span>{progress}%</span>
-          </div>
-          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-blue-600 rounded-full transition-all duration-500"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
+      <div className="mt-6">
+        <div className="flex justify-between text-sm text-slate-700 mb-2">
+          <span>People read</span>
+          <span className="tabular-nums">{run?.total ? `${run.done} of ${run.total}` : 'Not started'}</span>
         </div>
-
-        {/* Steps */}
-        <div className="space-y-4">
-          {steps.map((step, index) => (
-            <div
-              key={step.id}
-              className={`
-                flex items-center space-x-3 p-3 rounded-lg transition-colors
-                ${step.status === 'active' ? 'bg-blue-50' : ''}
-                ${step.status === 'error' ? 'bg-red-50' : ''}
-              `}
-            >
-              <div
-                className={`
-                  w-8 h-8 rounded-full flex items-center justify-center
-                  ${step.status === 'complete'
-                    ? 'bg-green-500 text-white'
-                    : step.status === 'active'
-                    ? 'bg-blue-600 text-white'
-                    : step.status === 'error'
-                    ? 'bg-red-500 text-white'
-                    : 'bg-slate-200 text-slate-500'
-                  }
-                `}
-              >
-                {step.status === 'complete' ? (
-                  <CheckIcon className="w-4 h-4" />
-                ) : step.status === 'active' ? (
-                  <SpinnerIcon className="w-4 h-4 animate-spin" />
-                ) : step.status === 'error' ? (
-                  <XIcon className="w-4 h-4" />
-                ) : (
-                  <span className="text-sm">{index + 1}</span>
-                )}
-              </div>
-              <div className="flex-1">
-                <span
-                  className={`
-                    font-medium
-                    ${step.status === 'complete'
-                      ? 'text-green-700'
-                      : step.status === 'active'
-                      ? 'text-blue-700'
-                      : step.status === 'error'
-                      ? 'text-red-700'
-                      : 'text-slate-500'
-                    }
-                  `}
-                >
-                  {step.label}
-                </span>
-                {step.error && (
-                  <p className="text-sm text-red-600 mt-1">{step.error}</p>
-                )}
-              </div>
-            </div>
-          ))}
+        <div
+          role="progressbar" aria-label="People read" aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}
+          className="w-full h-3 bg-slate-100 rounded-full overflow-hidden"
+        >
+          <div className="h-full bg-brand-primary rounded-full transition-all duration-500" style={{ width: `${share}%` }} />
         </div>
+      </div>
 
-        {failed ? (
-          <div className="flex justify-center gap-3 mt-6">
-            <button
-              type="button"
-              onClick={() => setCurrentStep('apiConfig')}
-              className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              Back to setup
-            </button>
-            <button
-              type="button"
-              onClick={runAnalysis}
-              className="px-4 py-2 bg-brand-primary text-white rounded-lg hover:bg-brand-hover transition-colors"
-            >
-              Try again
-            </button>
-          </div>
-        ) : (
-          <p className="text-center text-sm text-slate-500 mt-6">
-            {progress < 100
-              ? "This may take a few minutes for a large file. Please don't close this window."
-              : 'Opening your results...'}
-          </p>
+      <ol className="mt-6 space-y-3">
+        {STAGES.map((s, i) => (
+          <li key={s.id} className={`flex items-center gap-3 ${i === stage && active ? 'text-slate-900 font-medium' : 'text-slate-600'}`}>
+            <span aria-hidden="true" className="w-5 text-center">{i < stage ? '✓' : i === stage && active ? '●' : '○'}</span>
+            {s.label}
+            <span className="sr-only">{i < stage ? ', done' : i === stage && active ? ', in progress' : ', to do'}</span>
+          </li>
+        ))}
+      </ol>
+
+      {(problem || run?.error) && <div className="mt-6"><Problem>{problem ?? run?.error}</Problem></div>}
+
+      <div className="flex flex-wrap gap-3 mt-6">
+        {active && <Button kind="secondary" onClick={() => api<RunState>('/analyze', { method: 'DELETE' }).catch(() => undefined)}>Stop</Button>}
+        {!active && (run || problem) && !runRequested && (
+          <>
+            <Button onClick={again}>{run?.canContinue ? 'Continue' : 'Try again'}</Button>
+            <Button kind="secondary" onClick={() => needReader(true)}>Change who reads the goals</Button>
+          </>
         )}
       </div>
     </div>
-  );
-}
-
-function SpinnerIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24">
-      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-    </svg>
-  );
-}
-
-function CheckIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-    </svg>
-  );
-}
-
-function XIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-    </svg>
   );
 }

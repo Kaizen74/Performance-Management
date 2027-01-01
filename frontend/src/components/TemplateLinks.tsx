@@ -1,3 +1,5 @@
+import { apiLink } from '../lib/api';
+
 /** Downloads for people who do not have a file in a layout the app reads. */
 export function TemplateLinks({ kind }: { kind: 'strategy' | 'goals' }) {
   const button =
@@ -13,14 +15,14 @@ export function TemplateLinks({ kind }: { kind: 'strategy' | 'goals' }) {
       </p>
       <div className="flex flex-wrap gap-3 mt-4">
         <a
-          href={`/api/templates/${kind}`}
+          href={apiLink(`/templates/${kind}`)}
           download
           className={`${button} border-brand-primary text-brand-primary bg-white hover:bg-brand-subtle`}
         >
           Download blank template
         </a>
         <a
-          href={`/api/templates/${kind}?example=true`}
+          href={apiLink(`/templates/${kind}?example=true`)}
           download
           className={`${button} border-slate-300 text-slate-700 bg-white hover:bg-slate-100`}
         >

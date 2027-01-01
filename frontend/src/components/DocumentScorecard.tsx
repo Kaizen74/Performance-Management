@@ -134,10 +134,10 @@ export function DocumentScorecard() {
           </ul>
           <button
             type="button"
-            onClick={() => setCurrentStep('recommendations')}
+            onClick={() => setCurrentStep('coaching')}
             className="mt-5 w-full px-4 py-2 bg-brand-primary text-white rounded-lg hover:bg-brand-hover transition-colors"
           >
-            Suggest better wording
+            Questions to talk about
           </button>
         </div>
       </div>
