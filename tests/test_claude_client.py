@@ -182,7 +182,7 @@ class TestReading:
         assert (invented['linkStrength'], invented['alignmentScore']) == ('none', 0)
         assert invented['qualityScore'] == 25
         assert any('ignored' in n for n in result['notes'])
-        assert result['scoring'] == {'method': 'claude', 'model': ClaudeClient.DEFAULT_MODEL, 'rubricVersion': '2.0'}
+        assert result['scoring'] == {'method': 'claude', 'model': ClaudeClient.DEFAULT_MODEL, 'rubricVersion': '2.1'}
 
     def test_no_name_or_job_title_is_sent(self, server):
         server.reply = goal_reply

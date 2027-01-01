@@ -273,3 +273,46 @@ class TestStrategyReading:
         assert set(items) == {'K1', 'K2'}
         assert items['K1'].perspective == 'internalProcess'
         assert items['K1'].keywords == ('safety', 'accidents') and items['K1'].measures == ('0.8',)
+
+
+class TestAKpiNamedInFull:
+    """A goal that repeats the KPI's own name must link to it, however ordinary the words are."""
+
+    NAMES = ['Online orders', 'Store openings', 'Order accuracy', 'New members', 'Membership', 'Sales growth',
+             'Operating cost per order', 'Workplace accidents', 'Staff retention', 'Service level']
+    STRATEGY = framework(*((name, 'customer', name) for name in NAMES))
+
+    def links(self, goal, strategy=None):
+        return {l['itemId']: l for l in score([goal], strategy or self.STRATEGY)['goals'][0]['links']}
+
+    @pytest.mark.parametrize('name', NAMES)
+    def test_it_links_first_to_that_kpi(self, name):
+        goal = f'Grow {name.lower()} by 10% by June 2027'
+        links = self.links(goal)
+        assert next(iter(links)) == name and links[name]['strength'] == 'direct'
+        assert links[name]['goalQuote'] in goal and links[name]['strategyQuote'] in name
+
+    @pytest.mark.parametrize('first', NAMES)
+    def test_two_named_kpis_are_both_kept(self, first):
+        for second in self.NAMES:
+            if second != first:
+                found = self.links(f'Improve {first.lower()} by 10% and {second.lower()} by 5% by June 2027')
+                assert {first, second} <= set(found)
+
+    def test_naming_a_kpi_without_a_result_is_only_partial(self):
+        assert self.links('Send a monthly email about online orders')['Online orders']['strength'] == 'partial'
+
+    def test_the_name_is_found_inside_a_longer_line(self):
+        strategy = framework(('P1', 'internalProcess', 'Raise order accuracy (all sites) to 98% by June 2028'))
+        assert self.links('Raise order accuracy from 90% to 95% by June 2027', strategy)['P1']['strength'] == 'direct'
+
+    def test_one_everyday_word_needs_a_result_and_stays_partial(self):
+        strategy = framework(('L1', 'learningGrowth', 'Growth'))
+        assert not self.links('Support personal growth of colleagues', strategy)
+        assert self.links('Raise growth from 2% to 4% by June 2027', strategy)['L1']['strength'] == 'partial'
+
+    def test_the_longer_name_comes_first(self):
+        strategy = framework(('P1', 'internalProcess', 'Parking permits'), ('P2', 'internalProcess', 'Visitor parking permits'),
+                             ('C1', 'customer', 'Online orders'))
+        links = self.links('Cut visitor parking permits from 90 to 40 by June 2027', strategy)
+        assert next(iter(links)) == 'P2' and 'C1' not in links

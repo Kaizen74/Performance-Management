@@ -20,6 +20,10 @@ def _reader(workspace: Any) -> Dict[str, Any]:
     return {'method': scoring['method'], 'model': scoring.get('model')}
 
 
+def _rules(workspace: Any) -> str:
+    return next(iter(workspace.analyses.values()))['scoring'].get('rubricVersion', '')
+
+
 def _goal(node: Dict[str, Any], decisions: Dict[str, Any]) -> Dict[str, Any]:
     return {**{k: node[k] for k in ('owner', 'code', 'text', 'label', 'lineOfSight', 'kpi')}, 'decision': decisions.get(node['key'])}
 
@@ -29,7 +33,7 @@ def snapshot(workspace: Any, name: str, username: str) -> Dict[str, Any]:
     return {
         'id': uuid.uuid4().hex, 'name': name, 'savedBy': username,
         'savedAt': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
-        'readBy': _reader(workspace), 'source': sorted(workspace.analyses),
+        'readBy': _reader(workspace), 'rules': _rules(workspace), 'source': sorted(workspace.analyses),
         'goals': [_goal(n, workspace.decisions) for n in workspace.cascade['goals']],
         'kpis': [{k: kpi[k] for k in ('id', 'text', 'status')} for kpi in workspace.cascade['kpis']],
         'reachStrategy': workspace.cascade['summary']['reachStrategy'],
@@ -118,6 +122,8 @@ def movement(workspace: Any, check: Dict[str, Any]) -> Dict[str, Any]:
     notes = []
     if check['readBy'] != _reader(workspace):
         notes.append('The two checks were read by different readers, so part of the movement may come from that.')
+    elif check['readBy']['method'] == 'builtin' and check.get('rules', '2.0') != _rules(workspace):
+        notes.append('The built-in checker finds more links since the earlier check, so part of the movement may come from that.')
     if known < len(kpis) or known < len(check['kpis']):
         notes.append('The strategy has changed since then, so links to KPIs are not fully comparable.')
     return {
