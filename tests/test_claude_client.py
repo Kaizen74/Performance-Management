@@ -283,3 +283,41 @@ class TestThroughTheApp:
         assert response.status_code == 502
         assert 'rejected this API key' in response.json()['detail']
         assert not routes.analysis_store
+
+
+def test_line_of_sight_with_claude(server):
+    """Each step between goals is put to Claude, and its quotes are checked like any other."""
+    def reply(body):
+        items = json.loads(body['system'][1]['text'].split('\n', 1)[1].rsplit('\n', 1)[0])
+        goals = json.loads(body['messages'][0]['content'].split('\n', 1)[1].rsplit('\n', 1)[0])
+        met = {'met': True, 'quote': ''}
+        quotes = {'Halve': 'forklift injuries', 'Paint': 'this will surely cut injuries'}  # the second is made up
+        return {'goals': [{
+            'goalId': g['goalId'],
+            'links': [{'itemId': i['id'], 'strength': 'direct', 'goalQuote': quotes.get(g['text'].split()[0], 'injury'),
+                       'strategyQuote': 'injury', 'reason': 'Fewer injuries.'} for i in items],
+            'criteria': {c: {**met, 'quote': g['text'].split()[0]} for c in ('specific', 'outcome')} | {
+                'measurable': {**met, 'quote': '2027'}, 'timeBound': {**met, 'quote': '2027'}},
+        } for g in goals]}
+
+    server.reply = reply
+    analyzer = AlignmentAnalyzer(FRAMEWORK, claude_client=ClaudeClient(api_key=KEY))
+    people = {'Ana Boss': ('Cut the injury rate to 0.7 by June 2027', {'code': '101', 'parent': 'P1', 'role': 'Own'}),
+              'Ben Good': ('Halve forklift injuries by June 2027', {'parent': '101'}),
+              'Cai Vague': ('Paint the canteen by June 2027', {'parent': '101'})}
+    analyses = analyzer.analyze_batch([{
+        'fileName': 'x', 'extractedText': 'x', 'employeeMetadata': {
+            'employeeName': name, 'manager': 'Ana Boss', 'goalsWithWeights': [{'goalText': text, 'cascade': given}]},
+    } for name, (text, given) in people.items()])
+    before = len(server.requests)
+    cascade = analyzer.get_cascade(analyses)
+    labels = {g['owner']: g['label'] for g in cascade['goals']}
+    assert labels == {'Ana Boss': 'translated', 'Ben Good': 'translated', 'Cai Vague': 'drifted'}
+    assert cascade['problem'] is None
+    assert len(server.requests) - before == 2  # one call per set of parents, not one per goal
+    sent = json.dumps(server.requests)
+    assert not any(name in sent for name in people)
+
+    server.models.clear()  # Claude stops answering: the scores stay and the page says why
+    cascade = analyzer.get_cascade(analyses)
+    assert cascade['problem'] and cascade['summary']['labels']['not_checked'] == 3
