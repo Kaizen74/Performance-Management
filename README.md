@@ -108,7 +108,9 @@ is in the title, such as "Sales Department Strategy 2027".
 ### Prepare the goals
 
 Use the goals template, or an export from your HR system. The SAP SuccessFactors layout
-works as it is.
+works as it is. So does a leadership-team sheet with an "Owner" column, and "Shared with" and
+"Depends on" columns. If the app cannot tell whose goals they are, it stops and says which heading
+to change.
 
 - **Use codes, not names,** such as E001, until your data protection team agrees otherwise.
 - **Fill in the Manager column** if you can. Team Reviews and manager access depend on it.
@@ -481,6 +483,7 @@ tests/test_alignment_analyzer.py       results format, coverage, batches
 tests/test_recommendations.py          coaching questions and group summary
 tests/test_strategy_synthesizer.py     reading strategies, company or department
 tests/test_goals_table_processor.py    reading HR tables, seniority
+tests/test_other_goal_sheets.py        goals sheets made for other tools
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
 tests/test_ordinary_files.py           strategies and goals laid out the way people write them
 tests/test_excel_export.py             Excel and PDF reports

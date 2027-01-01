@@ -6,6 +6,19 @@ accidental.
 
 ---
 
+## 2027-01-01 (goals sheets from other tools)
+
+**If it is not clear whose goals they are, the upload stops.**
+The app used to take the first heading containing a word such as "name". A sheet with "Owner" and
+"Shared with (names)" therefore put goals under the wrong people without a warning. A wrong person
+is worse than a refused file. Sheets with no name or ID column used to load with one "person" per
+row; they are now refused too.
+
+**A target in its own column joins a goal only when the goal has no number.**
+Otherwise the goal would be marked down for lacking a target that the sheet does state.
+
+---
+
 ## 2027-01-01 (charts in the PDF)
 
 **The PDF draws the results page's charts itself, as shapes and text.**
