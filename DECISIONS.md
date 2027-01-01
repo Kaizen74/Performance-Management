@@ -6,6 +6,25 @@ accidental.
 
 ---
 
+## 2027-01-01 (full mock test)
+
+**Without an API key, perspective headings count only as a set.**
+"Customer" or "People" alone can head any page. They mark a list of KPIs only when a document has
+at least two such headings and one is a name scorecards use, such as Financial or Internal Process.
+
+**A table in a document is read like a spreadsheet, and its rows are not counted twice.**
+The words around it are still read, for the title, the vision and any other priorities. A line
+that repeats a table row gives way to the row.
+
+**A goals file with no goals column is refused.**
+It used to be accepted and show everyone as having no goals, which looks like a finding.
+
+**Only one copy of the laptop app can open the same data.**
+Each copy keeps its own working memory, so two would save over each other. The first holds the
+port and writes a note. The others wait for it and open it.
+
+---
+
 ## 2027-01-01 (laptop version)
 
 **The app is for one person on one laptop.**
