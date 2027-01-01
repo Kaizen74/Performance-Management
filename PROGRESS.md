@@ -1,10 +1,11 @@
 # SGAA Development Progress
 
 ## Current Status
-- **All Milestones**: COMPLETE ✅
-- **Progress**: 100%
-- **Last Updated**: 2026-08-10
-- **Total Backend Tests**: 132 passing
+- **Milestones 1 to 7 and Phase 1**: built
+- **Last Updated**: 2027-01-01
+
+> Phase 1 replaced the scoring described in Milestones 3 and 5 below. Those
+> sections are kept as history.
 
 > This file is the milestone history. For where the project stands *right now*
 > and how to resume, see [PROJECT_STATE.md](PROJECT_STATE.md).

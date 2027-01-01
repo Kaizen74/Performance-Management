@@ -6,6 +6,75 @@ accidental.
 
 ---
 
+## 2027-01-01 (Phase 1)
+
+**The reader reports evidence, and fixed rules give the score.**
+Claude and the built-in checker both return links, quotes and yes/no answers in the
+same shape. `backend/scoring/rubric.py` does all the arithmetic. This replaces two
+separate scorers that disagreed, and it means a score can always be explained.
+Rejected: asking Claude for a score directly. It cannot be checked, and it drifts
+when the model changes.
+
+**No quote, no credit.**
+`evidence.py` drops any link whose words are not really in the goal and in that KPI.
+An AI reader can make a convincing case for a link that is not there.
+
+**A direct link needs a stated result.**
+"Hold 10 safety talks" is near a safety KPI but does not move it by itself, so it is
+partial, however confident the reader is.
+
+**Seniority, name and job title never affect a score, and every goal is read by the
+same model.** Reverses the earlier choice of a stronger model for senior staff, which
+held people to different standards. "Achievable" and "relevant" are left to the
+manager, because the wording alone cannot show them.
+
+**Unreadable goals are left out, not scored zero.**
+Zero would say "bad goal" when the truth is "not assessed".
+
+**The app adds nothing to the strategy.**
+It used to fill empty perspectives with made-up objectives, and goals then scored
+points against them.
+
+**Predicted scores and invented figures are gone.**
+Suggested wording leaves a blank wherever a number is unknown. Group summaries use
+counted figures only.
+
+**Control tests are a gate.**
+The old scorer gave wrong answers to the same kinds of case. To check that they work, the new scorer was broken on
+purpose in eight ways, and each break was caught. Never loosen one to make a build pass.
+
+**The HR check uses weighted kappa, with a pass mark of 0.61.**
+Plain percentage agreement looks high even for guesses. 0.61 is the usual line for
+"substantial" agreement (Landis and Koch, 1977). The app must also come within 0.10 of
+how well the two raters agree with each other. Fewer than 50 shared goals is never a pass.
+
+**Several numbered goals in one cell are split.**
+"1. ... 2. ... 3. ..." in one cell was scored as one goal, which hid weak ones. Rows
+that have a KPI name keep their numbered list as one goal, so the SAP SuccessFactors
+layout behaves as before.
+
+**The radar chart became bars.**
+It compared coverage with an "80%" benchmark that had no source, and averaged coverage
+per person, so a well-covered strategy looked neglected. It now counts KPIs that appear
+in at least one goal.
+
+**Tests removed with the features they covered.**
+- "Translation quality" scoring (11 tests). It produced fixed text and was part of the
+  old scorer. The idea returns in Phase 2, done properly.
+- Predicted gains, "SMART" rewrites, cited evidence, prioritising and coverage
+  forecasts for recommendations. All rested on invented numbers.
+- "Top performers" and "needs attention" lists. Never shown, and they ranked people.
+- "Every perspective has objectives". It required the filler described above.
+
+**pandoc comes from PyPI.**
+`pypandoc_binary` carries its own copy, so Word files work the same in Docker and on
+a laptop, with nothing extra to install.
+
+**Containers listen on this computer only.**
+The app has no login and shows the last upload to anyone who opens it.
+
+---
+
 ## 2026-08-10
 
 **Seniority is bucketed in one place, and "not stated" is its own group.**
@@ -75,11 +144,11 @@ handful of files. Analysis runs 5 documents at a time to respect API rate limits
 It lets someone trial the entire workflow at zero cost and with no API key,
 which is how most evaluations start.
 
-**Model tier is chosen by employee seniority.**
+**Model tier is chosen by employee seniority.** *(Reversed 2027-01-01.)*
 Senior employees' goals get the stronger model; everyone else gets the faster,
 cheaper one. Keeps portfolio-scale runs affordable without flattening quality
 where it matters most.
 
-**API keys are never persisted server-side.**
+**API keys are never persisted server-side.** *(The browser did save them until 2027-01-01.)*
 Entered in the UI, held in browser memory, sent per request, discarded. Avoids
 becoming a credential store.

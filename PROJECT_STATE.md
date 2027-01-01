@@ -3,25 +3,22 @@
 **The single source of truth for where this project stands.** If this file and
 anyone's memory disagree, this file wins.
 
-- **Last updated:** 2026-08-10
+- **Last updated:** 2027-01-01
 - **Branch:** `claude/build-sgaa-app-01D4Ve5ACzbQiBeJk4yqcvfZ`
-- **Status:** All milestones complete. Build is green and deployable.
-- **Checks:** 132 of 132 backend tests passing · frontend type check clean ·
-  production build succeeds.
+- **Status:** Phase 1 is built. It is ready to trial with practice data on one
+  computer. It is not ready for real decisions or for sharing on a network.
+- **Checks:** run `./run_checks.sh`. All steps were green at the last update.
 
 ---
 
 ## What the app does today
 
-A working end-to-end tool. You upload your strategy documents, upload a
-spreadsheet of employee goals from your HR system, and it tells you how well
-each person's goals actually support the strategy — then exports the whole
-analysis to Excel and PDF.
+You upload your strategy or scorecard and a spreadsheet of employee goals. For each
+goal the app names the KPI or priority it supports and quotes the words that show it,
+or says "No link found". Fixed rules turn that into scores. You can export everything
+to Excel and PDF, and compare the app with two HR raters.
 
-It runs free and offline out of the box using a built-in analyzer. Adding an
-Anthropic API key in the app switches it to Claude-powered analysis.
-
-See [README.md](README.md) for what it does in detail and how to run it.
+See [README.md](README.md) for how to run it and how scoring works.
 
 ---
 
@@ -37,45 +34,49 @@ new work — never build on a broken base.
 
 ---
 
-## Done in the most recent session
+## Phase 1: get it running safely, and replace the scoring
 
 | Area | What changed |
 |---|---|
-| **Seniority filter** | Dashboard and Excel export bucketed employees differently, so the same upload showed different headcounts in each view. Now share one contract, with an explicit "Seniority not stated" group. |
-| **Docker deployment** | Backend health check called a package that was never installed, so the container never became healthy and the frontend never started. Fixed. |
-| **README** | Did not exist. Now covers deployment, configuration, API, and troubleshooting. |
-| **Design system** | Colour and font tokens were declared but unused; the favicon was a 404. Tokens now match what the app uses; accessibility floor added (focus rings, skip link, reduced-motion, screen-reader labels). |
-| **Status docs** | `RESUME.md` and `SESSION_NOTES.md` contradicted the actual build and each other; folded into this file. |
-
-Earlier in the same session: coherence/quadrant analysis restored for the
-Claude-powered path (it previously only worked in offline mode), recommendation
-engine field mismatches fixed, fabricated research citations replaced, temp-file
-leaks closed, and the test suite grown from 83 passing / 16 failing to 132 / 0.
+| **Scoring** | Rebuilt. The old scores hardly depended on the strategy: the same goals scored the same against a bakery's strategy. Every link now needs quoted proof. |
+| **Control tests** | `tests/test_scoring_controls.py` holds cases with known answers. Every release must pass them. |
+| **HR check** | New screen: download a blind rating sheet, upload two finished ones, see whether the app can be relied on. |
+| **Claude** | The two models the app used were retired, so every key failed. It now uses a current model, and the model is a setting. |
+| **No-key mode** | The documentation promised it, but the Setup screen blocked it. It now works. |
+| **Invented figures** | Removed: predicted score gains, fixed group statistics, random sample scores, filler objectives. |
+| **API key** | Was saved in the browser, although the README said it was not. Now kept in memory only, and old copies are deleted. |
+| **Docker** | The backend container could not start. Both containers now run, and the whole journey was tested inside them. They open only on the computer that runs them. |
 
 ---
 
-## Known limitations (deliberate, not bugs)
+## Not verified yet
 
-1. **Single analyst at a time.** Uploads and results live in memory in
-   `backend/api/routes.py`. Two people using the same server at once will
-   overwrite each other. Multi-user support needs a per-session store behind the
-   same API — no endpoint changes required.
-2. **No frontend unit tests.** The frontend is covered by type checking and a
-   production build; behaviour is verified through the backend API contract
-   tests. Adding Vitest is the natural next step.
-3. **Offline analyzer is heuristic.** Without an API key, scoring uses keyword
-   and pattern rules. It is consistent and free, but Claude-powered analysis is
-   meaningfully better at judging whether a goal truly supports an objective.
+1. **Claude with a real key.** Tests use a stand-in for Anthropic's server. Try a few
+   goals with a real key before a large run.
+2. **Agreement with people.** Needs about 150 anonymised goals and two HR partners.
+   Until then, treat scores as a first look.
 
 ---
 
-## Suggested next session
+## Known limitations
 
-Pick one:
+1. **One person at a time.** Uploads live in memory in `backend/api/routes.py`. A
+   second person's upload replaces the first. There are no logins.
+2. **Large files run in one go.** There is no queue, so the browser tab must stay open.
+3. **The built-in checker matches words.** English only. It misses links that are
+   worded differently, and keywords in the scorecard help it most.
+4. **PDF reports use a Latin font.** Names or goals in scripts such as Chinese do not
+   print correctly in the PDF. Excel is fine.
+5. **No frontend unit tests.** The screens are covered by type checking, a production
+   build and a manual walk-through.
 
-- **Add frontend tests** (Vitest + Testing Library) — closes the last coverage
-  gap; the seniority bucketing logic in `frontend/src/lib/seniority.ts` is a
-  good first target.
-- **Per-session state** — removes the single-user limitation above.
-- **Sharpen the offline analyzer** — replace keyword matching for
-  objective mapping with text similarity, so scores hold up on unusual wording.
+---
+
+## Next
+
+Not started. Each needs the owner's go-ahead.
+
+- **Phase 2:** record how goals cascade (own, contribute, monitor), and shared goals
+  between teams.
+- **Phase 3:** coaching prompts, manager and frontline versions, quarterly recheck,
+  logins, separate workspaces, background runs, and removing the ranked employee list.

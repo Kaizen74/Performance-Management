@@ -63,3 +63,6 @@ htmlcov/
 # Session data
 backend/session/*.json
 !backend/session/.gitkeep
+
+# Real goals, scorecards and strategy decks. Never commit these.
+/private/

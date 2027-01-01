@@ -1,44 +1,100 @@
 # Strategic Goal Alignment Analyzer (SGAA)
 
-Analyze employee performance goals against organizational strategy. SGAA reads
-your strategy documents, builds a Balanced Scorecard framework from them, scores
-every employee goal for strategic alignment, and exports board-ready Excel and
-PDF reports.
+SGAA checks whether employee goals serve your strategy. It reads your strategy or
+scorecard, looks for the KPI or priority each goal supports, and shows the exact
+words behind every link. If it finds no link, it says so.
 
-**Runs free and offline by default.** Without an API key the app uses a built-in
-heuristic analyzer, so you can trial the full workflow at no cost. Supply an
-Anthropic API key in the UI to switch to Claude-powered analysis.
+Scores describe how goals are written, not how people perform. They are there to
+start a conversation between manager and employee. Do not use them for ratings,
+pay or promotion.
+
+> **Before you upload real goals:** this repository is public. Keep real goals,
+> scorecards and strategy decks out of it. The `/private/` folder is ignored by git.
 
 ---
 
 ## What it does
 
-| Stage | What happens |
+| Step | What happens |
 |---|---|
-| **1. Upload strategy** | PDF, DOCX, PPTX or XLSX. Vision, mission, values, strategic themes and objectives are extracted into a Balanced Scorecard framework (Financial / Customer / Internal Process / Learning & Growth). |
-| **2. Upload goals** | A CSV or Excel export of employee goals from your HR system (SAP SuccessFactors format supported out of the box), or individual goal documents. |
-| **3. Analyze** | Each goal is scored for strategic alignment and impact, then classified on a **rigor × alignment** matrix. |
-| **4. Review** | Portfolio dashboard, per-employee scorecards, and improvement recommendations for weak goals. |
-| **5. Export** | Multi-sheet Excel workbook and a formatted PDF report. |
+| **1. Setup** | Choose who reads the goals: Claude (needs an Anthropic API key) or the built-in checker (free, no key). |
+| **2. Strategy** | Upload PDF, Word, PowerPoint or Excel. The app lists the KPIs and priorities it finds and adds none of its own. |
+| **3. Goals** | Upload a CSV or Excel export from your HR system. The SAP SuccessFactors layout works as it is. |
+| **4. Results** | See a dashboard, a page per employee with the evidence for each goal, suggested wording, and the KPIs nobody has picked up. |
+| **5. Check** | Compare the app with two HR raters before you rely on it. |
+| **6. Export** | Download an Excel workbook and a PDF report. |
 
-### The rigor × alignment matrix
+### Best way to give it your strategy
 
-Every goal lands in one of four quadrants, which drives the **Coherence Index**:
+A scorecard table in Excel works better than a slide deck. Use one row per KPI or
+priority with these columns. Only the KPI column is required.
 
-|  | **Strategically aligned** | **Not aligned** |
+| ID | KPI | Perspective | Target | Weight | Keywords |
+|---|---|---|---|---|---|
+| P1 | Lost-time injury rate | Internal Process | 0.8 | 20 | safety, accidents, incidents |
+
+Keywords help the built-in checker most. List the other words your people use for
+the same thing, separated by commas.
+
+### Company, department or team strategy
+
+The app works out from the title and headings whether a document is for the whole
+organisation or one department or team, and labels the results to match.
+
+---
+
+## How scoring works
+
+Claude or the built-in checker only reports evidence. Fixed rules in
+`backend/scoring/rubric.py` turn that evidence into scores, so the same evidence
+always gives the same score.
+
+**Alignment, for each goal**
+
+| Link | Points | Meaning |
 |---|---|---|
-| **Outcome-based** | 🟢 Strategic Driver (100 pts) | 🟠 Rogue Project (25 pts) |
-| **Activity-based** | 🟡 Busy Work Trap (50 pts) | 🔴 Distraction (0 pts) |
+| Direct | 100 | Achieving the goal would itself move a named KPI or priority |
+| Partial | 50 | Same area, but the goal does not say how it moves the measure |
+| No link found | 0 | No KPI or priority matches |
 
-Coherence Index = mean points across all goals. It answers one question: *is this
-person's effort actually pointed at the strategy?*
+A link counts only if its quotes appear word for word in both the goal and the
+strategy. The app throws away any that do not, even when they come from Claude.
 
-### Scope detection
+**Goal quality, for each goal:** 25 points each for being specific, having a target,
+having a date, and stating a result rather than an activity.
 
-SGAA detects whether an uploaded strategy is **organization-wide** or belongs to a
-**specific department or team** (for example an HR or IT functional strategy) and
-frames the entire analysis accordingly, rather than inventing a company vision for
-a team-level document.
+**Coherence, for each goal**
+
+|  | Linked to the strategy | No link found |
+|---|---|---|
+| **States a result** | Strategic Driver (100) | Rogue Project (25) |
+| **Describes an activity** | Busy Work Trap (50) | Distraction (0) |
+
+A person's scores are the average of their goals, weighted if every goal has a
+weight. Name, job title and seniority never affect a score. Whether a goal is
+achievable and right for the role is left to the manager.
+
+### Claude or the built-in checker?
+
+| | Claude | Built-in checker |
+|---|---|---|
+| Cost | Charged by Anthropic per use | Free |
+| Reads | Meaning, in any language | English words and common synonyms |
+| Main weakness | Needs a key and internet access | Misses links that are worded very differently |
+| What leaves your computer | Strategy and goal text. Names are not sent unless a goal contains one. Job title and department are sent only for wording suggestions. | Nothing |
+
+### Checking it against people
+
+Neither option has been checked against human raters yet. Until it has, treat
+scores as a first look.
+
+1. Analyse about 150 real goals, then open **Check it with two HR raters**.
+2. Download the rating sheet and send it to two HR partners. It has no names and no scores.
+3. Upload both finished sheets. At least 50 goals must be rated by both people.
+
+The app passes if the raters agree with each other (a kappa of 0.61 or more) and
+the app agrees with them about as well (within 0.10). Otherwise it tells you not
+to rely on the scores and lists where it went wrong.
 
 ---
 
@@ -46,21 +102,19 @@ a team-level document.
 
 ### Option A — Docker (recommended)
 
-Requires Docker and Docker Compose.
+Requires Docker with Docker Compose 2.24 or later.
 
 ```bash
 git clone https://github.com/Kaizen74/Performance-Management.git
 cd Performance-Management
-cp .env.example .env          # optional; sensible defaults apply
-
 docker compose -f deployment/docker/docker-compose.yml up --build
 ```
 
 Then open **http://localhost** in your browser.
 
+The app opens only on the computer that runs it, because it has no login yet.
 The backend API is on http://localhost:8000 (interactive docs at
-http://localhost:8000/docs). The frontend container waits for the backend's
-health check to pass before starting.
+http://localhost:8000/docs).
 
 To stop:
 
@@ -99,23 +153,31 @@ so no CORS configuration is needed in development.
 
 ## Configuration
 
-All settings are optional — the app runs with no `.env` file at all. See
-[`.env.example`](.env.example) for the full list.
+The app runs without any settings. To change one, copy the example file, edit it,
+and start the app again:
+
+```bash
+cp .env.example .env
+```
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `USE_MOCK` | `true` | When `true`, requests without an API key use the offline heuristic analyzer. When `false`, requests without a key are rejected. |
-| `ANTHROPIC_API_KEY` | unset | Optional server-wide default. Normally each user supplies their own key in the UI, and it is never persisted server-side. |
+| `USE_MOCK` | `true` | `true` lets people without a key use the built-in checker. `false` requires a key. |
+| `SGAA_MODEL` | set in `backend/analyzers/claude_client.py` | The Claude model to use. Change it when Anthropic retires the current one; the app tells you when that happens. |
 
-**API keys are never stored.** A key entered in the UI is held in browser memory
-for the session, sent per request, and discarded.
+Docker reads `.env` by itself. For local development, set the variable in the
+backend terminal before starting, for example `export USE_MOCK=false`.
+
+**API keys.** You enter the key on the Setup screen. The browser keeps it in memory
+until you close or refresh the tab. It passes through the app's server to Anthropic
+and is not saved in either place.
 
 ### Limits
 
 | Limit | Value |
 |---|---|
 | Strategy documents per analysis | 5 |
-| Goal documents per analysis | 500 |
+| Employees per analysis | 500 |
 | Parallel analysis workers | 5 |
 | Supported strategy formats | PDF, DOCX, PPTX, XLSX |
 | Supported goals-table formats | CSV, XLSX, XLS |
@@ -131,17 +193,25 @@ One command runs everything — backend tests, frontend type check, production b
 ./run_checks.sh backend    # backend tests only (no Node required)
 ```
 
-You want to see `ALL CHECKS PASSED ✅`. The suite is fully mocked, so it runs
-free, offline, and makes no API calls.
+You want to see `ALL CHECKS PASSED ✅`. The tests need no API key and make no calls
+to Anthropic.
+
+The first step is the **scoring control tests** (`tests/test_scoring_controls.py`).
+Like control samples in a lab, they are cases where the right answer is known: the
+same goals against an unrelated strategy must score zero, busy work must score low,
+and made-up quotes must be rejected. If one fails, do not use the scores.
 
 ```
-tests/test_alignment_analyzer.py       alignment scoring, coherence, quadrants
-tests/test_api_routes.py               end-to-end API contract (upload → export)
-tests/test_document_processor.py       PDF / DOCX / PPTX / XLSX extraction
-tests/test_excel_export.py             Excel + PDF export, seniority reconciliation
-tests/test_goals_table_processor.py    HR table parsing, seniority inference
-tests/test_recommendations.py          goal improvement recommendations
-tests/test_strategy_synthesizer.py     framework synthesis, scope detection
+tests/test_scoring_controls.py         known answers the scoring must get right
+tests/test_claude_client.py            the Claude path, against a stand-in server
+tests/test_benchmark.py                the check against two HR raters
+tests/test_alignment_analyzer.py       results format, coverage, batches
+tests/test_recommendations.py          suggested wording and group summary
+tests/test_strategy_synthesizer.py     reading strategies, company or department
+tests/test_goals_table_processor.py    reading HR tables, seniority
+tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
+tests/test_excel_export.py             Excel and PDF reports
+tests/test_api_routes.py               the whole journey, upload to export
 ```
 
 ---
@@ -152,7 +222,7 @@ Base URL `/api`. Interactive documentation is served at `/docs`.
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `POST` | `/test-connection` | Validate an Anthropic API key |
+| `POST` | `/test-connection` | Check an API key and model, or that the built-in checker is allowed |
 | `POST` | `/upload/goals-table` | Upload a CSV/Excel goals export |
 | `POST` | `/upload/{document_type}` | Upload a `strategy` or `goals` document |
 | `GET` | `/documents` | List uploaded documents |
@@ -162,8 +232,10 @@ Base URL `/api`. Interactive documentation is served at `/docs`.
 | `POST` | `/analyze/goals` | Score goals against the framework |
 | `GET` | `/framework` | Fetch the current framework |
 | `GET` | `/analyses` · `/analyses/{id}` | Fetch analysis results |
-| `POST` | `/recommendations/{document_id}` | Recommendations for one employee |
+| `POST` | `/recommendations/{document_id}` | Suggested wording for one employee |
 | `POST` · `GET` | `/recommendations/portfolio` | Portfolio-wide recommendations |
+| `GET` | `/benchmark/sheet` | Blank rating sheet for HR raters |
+| `POST` | `/benchmark/compare` | Compare two finished sheets with the app |
 | `POST` | `/export/excel` · `/export/pdf` | Generate reports |
 | `GET` | `/export/status` | Whether an export is available yet |
 | `POST` | `/reset` | Clear all server-side state |
@@ -177,7 +249,8 @@ backend/
   main.py                  FastAPI app and CORS
   api/routes.py            all HTTP endpoints
   processors/              PDF / DOCX / PPTX / XLSX / goals-table extraction
-  analyzers/               strategy synthesis, alignment scoring, recommendations
+  scoring/                 evidence checks, scoring rules, built-in checker, HR check
+  analyzers/               Claude calls, strategy reading, analysis, suggestions
   exports/                 Excel and PDF report engines
 frontend/
   src/components/          UI panels, dashboard, scorecards, charts
@@ -186,7 +259,7 @@ frontend/
 deployment/
   docker/                  Dockerfiles and compose file
   nginx/                   production frontend server config
-tests/                     full mocked test suite
+tests/                     test suite, no API key needed
 run_checks.sh              one-command quality gate
 ```
 
@@ -194,34 +267,32 @@ run_checks.sh              one-command quality gate
 
 ## Deployment notes
 
-**Production checklist**
+**It is not ready to share on a network.** Three things are missing: logins, separate
+workspaces, and a queue for large files. Anyone who can open the app sees the last
+upload, and a second person's upload replaces the first. Use it on one computer,
+with one person at a time, until those are built.
 
-1. Set `USE_MOCK=false` if every request must carry a real API key.
-2. Put the app behind HTTPS — API keys travel in request bodies.
-3. Update the CORS `allow_origins` list in `backend/main.py` to your real
-   frontend origin (it currently allows only localhost dev ports).
-4. Give the backend container enough memory for large goal tables — analysis of
-   500 employees runs 5 documents at a time in memory.
+Uploads and results are kept in memory only. They are gone when the app stops.
 
-**Known limitation — single-tenant state.** Uploaded documents and analysis
-results are held in module-level dictionaries in `backend/api/routes.py`. This is
-fine for one analyst at a time, which is the intended use, but concurrent users
-share and overwrite the same state. Multi-tenant use needs a per-session store
-(Redis or a database) behind the same endpoints — the API surface would not
-change.
+If your IT team later puts it on a server, they also need HTTPS, their own address
+in `allow_origins` in `backend/main.py`, and an AI-in-HR review. Goal scoring of
+identifiable employees may count as high-risk under the EU AI Act, so ask legal
+counsel before using it in EU countries.
 
 ---
 
 ## Troubleshooting
 
-| Symptom | Cause and fix |
+| What you see | What to do |
 |---|---|
-| `500` on PDF upload | The `cffi` package is missing, which makes `cryptography` (a `pdfplumber` dependency) crash on import. Fix: `pip install -r backend/requirements.txt`. |
-| `500` on PPTX upload | `python-pptx` not installed. Same fix as above. |
-| Frontend container never starts | The backend health check is failing. Check `docker compose logs backend`. |
-| Dashboard shows "Sample data" | No goal analyses exist yet. Upload a goals table and run the analysis; the banner disappears once real results load. |
-| Coherence sections missing | Older analyses lacked coherence data. Re-run the analysis — both the offline and Claude-powered paths now produce it. |
-| Scores differ between runs | Expected when switching between the offline heuristic analyzer and Claude. Compare like with like. |
+| "Anthropic rejected this API key" | Check the key at console.anthropic.com. You can carry on with the built-in checker. |
+| "The model ... is no longer available" | Set `SGAA_MODEL` to a current model in `.env` and restart. Your key is probably fine. |
+| "No KPIs or priorities were found in the strategy" | Upload a document that lists them, or use the scorecard table above. |
+| "The app server did not respond" | The backend is not running. Check `docker compose -f deployment/docker/docker-compose.yml logs backend`. |
+| "... could not be analysed and are missing from these results" | Their goal cells are empty, or the text is not English and you used the built-in checker. |
+| Many goals show "No link found" | Add keywords to the scorecard, or use Claude. Some goals really have no link. |
+| Scores changed after switching reader | Claude and the built-in checker find different links. Compare like with like. |
+| Docker says port 80 or 8000 is in use | Another program is using it. Stop that program and start again. |
 
 ---
 
