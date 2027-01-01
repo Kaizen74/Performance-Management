@@ -192,6 +192,13 @@ class TestSavedWork:
         assert admin.post('/api/export/pdf').content[:4] == b'%PDF'
 
 
+def test_two_workspaces_cannot_share_a_name(admin):
+    """They would look the same in the list, and the wrong one could be deleted."""
+    assert admin.post('/api/workspaces', json={'name': 'South'}).status_code == 200
+    again = admin.post('/api/workspaces', json={'name': ' south '})
+    assert again.status_code == 400 and 'already a workspace' in again.json()['detail']
+
+
 class Slow(BuiltInChecker):
     """Takes long enough for a test to get in the way, and remembers what it read."""
     read, pause, fail_on = [], 0.0, None

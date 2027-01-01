@@ -3,7 +3,6 @@ Goals Table Processor
 Processes CSV/Excel files containing employee goals from HR systems (Workday, SAP SuccessFactors, etc.)
 """
 
-import csv
 import os
 import re
 import uuid
@@ -12,6 +11,8 @@ from dataclasses import dataclass, asdict
 from datetime import datetime
 
 from scoring.goals import split_cell
+
+from .sheet_reader import CannotRead, table, csv_rows
 
 SENIORITY_LEVELS = ('individual contributor', 'team leader', 'senior management')
 
@@ -28,6 +29,9 @@ CASCADE_COLUMNS = {
     'guardrail': ('guardrail', 'must not get worse'),
 }
 
+
+MOST_PEOPLE = 500
+NO_GOALS = '(No goals defined in source data)'
 
 # Some sheets keep the target beside the goal instead of in it
 MEASURE_HEADINGS = ('measure', 'measures', 'measure / target', 'measure/target', 'measure or target')
@@ -225,9 +229,6 @@ class GoalsTableProcessor:
         column_mapping = self._detect_columns(df.drop(columns=[c for group in cascade.values() for c in group]))
         column_mapping['cascade'] = cascade
 
-        # Extract employee goals
-        employee_records = self._extract_employee_goals(df, column_mapping)
-
         if not any(column_mapping[key] for key in (
                 'all_goal_text_columns', 'goal_columns', 'goal_description_columns', 'goal_title_columns')):
             headings = ', '.join(str(c) for c in list(df.columns)[:12])
@@ -240,8 +241,17 @@ class GoalsTableProcessor:
                 'It is not clear whose goals these are. Put each person\'s name or code in a column with the heading '
                 f'"Employee Name", and upload the file again. The headings found are: {headings}')
 
+        self._whole_percentages(df, column_mapping['goal_weight_columns'])
+        employee_records = self._extract_employee_goals(df, column_mapping)
+
+        if len(employee_records) > MOST_PEOPLE:
+            raise ValueError(
+                f'This file has {len(employee_records)} people, and the app reads up to {MOST_PEOPLE} at a time. '
+                'Split it, for example by division, and give each part its own workspace.')
+
         # Convert to output format
         return {
+            'notes': self.notes,
             'employeeCount': len(employee_records),
             'employees': [self._record_to_dict(r) for r in employee_records],
             'columnMapping': column_mapping,
@@ -253,38 +263,21 @@ class GoalsTableProcessor:
         }
 
     def _read_file(self, file_path: str) -> Any:
-        """Read CSV or Excel file into a DataFrame."""
+        """Read a CSV or Excel file into a DataFrame. Cells stay as typed: a code like 007 keeps its zeros."""
         lower_path = file_path.lower()
-
         try:
             if lower_path.endswith('.csv'):
-                # Try different encodings. Cells stay as typed: a code like 007 keeps its zeros.
-                for encoding in ['utf-8', 'latin-1', 'cp1252']:
-                    try:
-                        return self.pd.read_csv(file_path, encoding=encoding, dtype=object)
-                    except UnicodeDecodeError:
-                        continue
-                raise ValueError("Could not decode CSV file")
-
-            elif lower_path.endswith(('.xlsx', '.xls')):
-                # Read first sheet by default, or sheet named 'Goals' if exists
-                # Use context manager to ensure file handle is closed (important for Windows)
-                with self.pd.ExcelFile(file_path) as xlsx:
-                    # Look for a goals-related sheet
-                    goal_sheet = None
-                    for sheet in xlsx.sheet_names:
-                        if 'goal' in sheet.lower() or 'objective' in sheet.lower():
-                            goal_sheet = sheet
-                            break
-
-                    if goal_sheet:
-                        return self.pd.read_excel(xlsx, sheet_name=goal_sheet, dtype=object)
-                    else:
-                        return self.pd.read_excel(xlsx, sheet_name=0, dtype=object)
-
-            else:
-                raise ValueError(f"Unsupported file type. Use CSV or Excel (.xlsx, .xls)")
-
+                with open(file_path, 'rb') as file:
+                    return table(self.pd, csv_rows(file.read()), self._is_heading_row, separated=True)
+            if not lower_path.endswith(('.xlsx', '.xls')):
+                raise CannotRead('Unsupported file type. Use CSV or Excel (.xlsx, .xls)')
+            with self.pd.ExcelFile(file_path) as book:  # closed at once, or Windows cannot delete the copy
+                sheet = next((n for n in book.sheet_names if 'goal' in n.lower() or 'objective' in n.lower()), 0)
+                grid = self.pd.read_excel(book, sheet_name=sheet, header=None, dtype=object)
+            rows = [[None if self.pd.isna(c) else c for c in row] for row in grid.itertuples(index=False, name=None)]
+            return table(self.pd, rows, self._is_heading_row, separated=False)
+        except CannotRead:
+            raise
         except Exception as e:
             reason = str(e).lower()
             if 'password' in reason or 'encrypted' in reason:
@@ -292,6 +285,14 @@ class GoalsTableProcessor:
             if 'format cannot be determined' in reason or 'not a zip file' in reason or 'bof' in reason:
                 raise ValueError("This is not a working Excel file. Open it in Excel, save it as .xlsx and upload it again.")
             raise ValueError(f"Failed to read file: {str(e)}")
+
+    def _is_heading_row(self, row: List[Any]) -> bool:
+        """A row with one heading for the goals and another for the people."""
+        cells = [c.lower() for c in row if isinstance(c, str) and len(c) <= 80]
+        goals = [c for c in cells if re.search(r'goal|objective|kpi', c)]
+        people = [c for c in cells if c not in goals and (
+            self._is_id(c) or self._plain(c) in self.NAME_HEADINGS or any(n in c for n in self.EMPLOYEE_NAME_PATTERNS))]
+        return bool(goals and people)
 
     @staticmethod
     def _plain(heading: Any) -> str:
@@ -514,94 +515,95 @@ class GoalsTableProcessor:
 
         return mapping
 
-    def _extract_employee_goals(
-        self,
-        df,
-        column_mapping: Dict[str, Any]
-    ) -> List[EmployeeGoalRecord]:
+    def _extract_employee_goals(self, df, column_mapping: Dict[str, Any]) -> List[EmployeeGoalRecord]:
+        """One record for each person, with the goals from all their rows."""
+        self.notes: List[str] = []
+        name_col, id_col = column_mapping.get('employee_name'), column_mapping.get('employee_id')
+        key_col = name_col if name_col is not None else id_col
+        if key_col is None:
+            return []
+        rows = self._owners(df, key_col, id_col, column_mapping)
+        # Two people can share a name. Only an ID for people tells them apart, not the ID of a KPI or a department.
+        own_id = id_col is not None and key_col != id_col and self._is_persons_id(id_col)
+        ids: Dict[str, List[str]] = {}
+        for name, number, _ in rows:
+            if own_id and number and number not in ids.setdefault(self._same(name), []):
+                ids[self._same(name)].append(number)
+
+        groups: Dict[Any, List[Any]] = {}
+        names: Dict[Any, str] = {}
+        latest: Dict[str, str] = {}
+        for name, number, row in rows:
+            key = self._same(name)
+            if len(ids.get(key, [])) > 1:
+                number = latest[key] = number or latest.get(key, ids[key][0])
+                names.setdefault((key, number), f'{name} ({number})')
+                key = (key, number)
+            names.setdefault(key, name)
+            groups.setdefault(key, []).append(row)
+        shared = [names[k].rsplit(' (', 1)[0] for k in groups if isinstance(k, tuple)]
+        if shared:
+            self.notes.append(f"{' and '.join(dict.fromkeys(shared))}: more than one person has this name, so their IDs are shown too.")
+
+        cells = [self._get_value(row, c) or '' for _, _, row in rows for c in column_mapping.get('all_goal_text_columns', [])]
+        lists = sum(len(re.findall(r'^\s*[-*\u2022\u25cf\u25aa]\s+\S', cell, re.M)) > 1 for cell in cells)
+        if lists:
+            self.notes.append(
+                f"{lists} {'cell holds' if lists == 1 else 'cells hold'} a bulleted list, which is read as one goal. "
+                'If these are separate goals, give each its own row.')
+
+        records = [self._group_to_record(self.pd.DataFrame(rows), column_mapping, names[key]) for key, rows in groups.items()]
+        return sorted(records, key=lambda r: r.employeeName)
+
+    @staticmethod
+    def _same(name: str) -> str:
+        """'ana lim ' and 'Ana Lim' are one person."""
+        return re.sub(r'\s+', ' ', name).strip().casefold()
+
+    def _is_persons_id(self, column: Any) -> bool:
+        heading = str(column).lower()
+        return any(p in heading for p in self.EMPLOYEE_ID_PATTERNS) or \
+            bool(re.search(r'user|staff|emp|person|worker|associate|member|badge', heading))
+
+    def _owners(self, df, key_col, id_col, column_mapping) -> List[Any]:
         """
-        Extract individual employee goal records from the DataFrame.
+        (name, ID, row) for every row that belongs to someone.
 
-        Args:
-            df: pandas DataFrame
-            column_mapping: Detected column mappings
-
-        Returns:
-            List of EmployeeGoalRecord objects
+        Many sheets give the name only on a person's first row, or merge it over
+        several. Those goals belong to the person above, and the upload says so.
         """
-        records = []
+        text = lambda row, column: re.sub(r'^(\d+)\.0$', r'\1', self._get_value(row, column) or '')
+        names_by_id = {text(r, id_col): text(r, key_col) for _, r in df.iterrows() if text(r, id_col) and text(r, key_col)}
+        found, above, carried = [], None, 0
+        for number, row in df.iterrows():
+            name, own = text(row, key_col), text(row, id_col)
+            if not name and own:
+                name = names_by_id.get(own, own)
+            elif not name:
+                if not self._extract_goals_from_row(row, column_mapping):
+                    continue  # a total, or a note under the table
+                if above is None:
+                    raise ValueError(f'Row {number} has a goal but no name. Add whose goal it is, and upload the file again.')
+                name, own = above
+                carried += 1
+            above = (name, own)
+            found.append((name, own, row))
+        if carried:
+            self.notes.append(
+                f"{carried} {'goal row has' if carried == 1 else 'goal rows have'} no name, so {'it was' if carried == 1 else 'they were'} "
+                'given to the person above. Check that this is right.')
+        return found
 
-        # Group by employee if we have employee name
-        name_col = column_mapping.get('employee_name')
-        id_col = column_mapping.get('employee_id')
-
-        if name_col is None and id_col is None:
-            # Can't identify employees - treat each row as separate
-            for idx, row in df.iterrows():
-                record = self._row_to_record(row, column_mapping, idx)
-                if record:
-                    records.append(record)
-        else:
-            # Group by employee
-            group_col = name_col or id_col
-            grouped = df.groupby(group_col, dropna=False)
-
-            for employee_key, group_df in grouped:
-                if self.pd.isna(employee_key) or str(employee_key).strip() == '':
-                    continue
-
-                # Combine all rows for this employee
-                record = self._group_to_record(group_df, column_mapping, employee_key)
-                if record:
-                    records.append(record)
-
-        return records
-
-    def _row_to_record(
-        self,
-        row,
-        column_mapping: Dict[str, Any],
-        row_idx: int
-    ) -> Optional[EmployeeGoalRecord]:
-        """Convert a single row to an EmployeeGoalRecord."""
-        name_col = column_mapping.get('employee_name')
-        id_col = column_mapping.get('employee_id')
-
-        employee_name = None
-        if name_col and not self.pd.isna(row.get(name_col)):
-            employee_name = str(row[name_col]).strip()
-
-        if not employee_name:
-            employee_name = f"Employee Row {row_idx + 1}"
-
-        employee_id = str(uuid.uuid4())[:8]
-        if id_col and not self.pd.isna(row.get(id_col)):
-            employee_id = str(row[id_col]).strip()
-
-        # Extract goals
-        goals = self._with_cascade(self._extract_goals_from_row(row, column_mapping), row, column_mapping)
-
-        if not goals:
-            return None
-
-        return EmployeeGoalRecord(
-            employeeId=employee_id,
-            employeeName=employee_name,
-            jobTitle=self._get_value(row, column_mapping.get('job_title')),
-            department=self._get_value(row, column_mapping.get('department')),
-            businessUnit=self._get_value(row, column_mapping.get('business_unit')),
-            group=self._get_value(row, column_mapping.get('group')),
-            company=self._get_value(row, column_mapping.get('company')),
-            seniorityLevel=self._infer_seniority(
-                self._get_value(row, column_mapping.get('seniority')),
-                self._get_value(row, column_mapping.get('job_title')),
-                self._get_value(row, column_mapping.get('grade_group')),
-                self._get_value(row, column_mapping.get('payscale'))
-            ),
-            goals=goals,
-            rawData=row.to_dict(),
-            manager=self._manager([row], column_mapping)
-        )
+    def _whole_percentages(self, df, columns: List[Any]) -> None:
+        """Excel keeps a cell shown as 60% as 0.6. When every weight is like that, they are percentages."""
+        cells = [c for column in columns for c in df[column] if not self.pd.isna(c)]
+        try:
+            shares = cells and all(0 <= float(c) <= 1 for c in cells)
+        except (TypeError, ValueError):  # "60%" is already a percentage
+            return
+        if shares:
+            for column in columns:
+                df[column] = [c if self.pd.isna(c) else round(float(c) * 100, 2) for c in df[column]]
 
     def _group_to_record(
         self,
@@ -612,14 +614,8 @@ class GoalsTableProcessor:
         """Convert a group of rows (same employee) to an EmployeeGoalRecord."""
         first_row = group_df.iloc[0]
 
-        name_col = column_mapping.get('employee_name')
         id_col = column_mapping.get('employee_id')
-
-        employee_name = str(employee_key).strip()
-        if name_col and name_col != id_col:
-            name_val = self._get_value(first_row, name_col)
-            if name_val:
-                employee_name = name_val
+        employee_name = employee_key
 
         employee_id = str(uuid.uuid4())[:8]
         if id_col:
@@ -637,7 +633,7 @@ class GoalsTableProcessor:
         # This ensures we don't silently drop employees from the analysis
         if not all_goals:
             all_goals = [{
-                'goalText': '(No goals defined in source data)',
+                'goalText': NO_GOALS,
                 'description': '',
                 'weight': '',
                 'category': 'Undefined'
@@ -1055,7 +1051,7 @@ class GoalsTableProcessor:
             'seniorityLevel': record.seniorityLevel,
             'manager': record.manager,
             'goals': record.goals,
-            'goalCount': len(record.goals)
+            'goalCount': sum(g['goalText'] != NO_GOALS for g in record.goals)
         }
 
     def can_handle(self, file_path: str) -> bool:
@@ -1145,7 +1141,7 @@ class GoalsTableProcessor:
                 'metadata': {
                     'pageCount': 1,
                     'wordCount': len(extracted_text.split()),
-                    'goalCount': len(employee.get('goals', [])),
+                    'goalCount': sum(g['goalText'] != NO_GOALS for g in employee.get('goals', [])),
                     'extractionTimestamp': datetime.utcnow().isoformat() + 'Z',
                     'source': 'goals_table'
                 }

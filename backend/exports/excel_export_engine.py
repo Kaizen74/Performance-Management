@@ -88,6 +88,14 @@ class ExcelExportEngine:
         if 'Sheet' in self.wb.sheetnames and len(self.wb.sheetnames) > 1:
             del self.wb['Sheet']
 
+        # Only the report's own sums are formulas. Text from a goals or strategy file that
+        # starts with "=" stays text, or opening the report would run what someone typed.
+        own = {('Executive Summary', cell) for cell in ('B5', 'B6', 'B7')}
+        for sheet in self.wb:
+            for row in sheet.iter_rows():
+                for cell in row:
+                    if cell.data_type == 'f' and (sheet.title, cell.coordinate) not in own:
+                        cell.data_type = 's'
         self.wb.save(output_path)
         return output_path
 

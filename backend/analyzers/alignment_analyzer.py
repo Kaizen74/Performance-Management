@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from processors.goals_table_processor import MOST_PEOPLE
 from scoring import RUBRIC_VERSION, align_advice, build_cascade, score_employee, split_goals, strategy_items, verify_evidence
 from .claude_client import ClaudeClient
 
@@ -23,7 +24,7 @@ class Stopped(Exception):
 class AlignmentAnalyzer:
     """Analyses goal documents against a strategic framework."""
 
-    MAX_GOAL_DOCUMENTS = 500
+    MAX_GOAL_DOCUMENTS = MOST_PEOPLE
     PERSPECTIVES = ['financial', 'customer', 'process', 'learning']
 
     def __init__(

@@ -77,7 +77,7 @@ def test_every_field_the_screens_read_is_sent(replies):
     rating = {'G-1': {'link': 'direct', 'item': '', 'result': True, 'items': [], 'text': 'x'}}
     objectives = [o for p in replies['framework']['strategicPerspectives'].values() for o in p['objectives']]
     for name, replies_ in {
-        'StrategicFramework': [replies['framework']], 'StrategicObjective': objectives,
+        'GoalsTableResponse': [replies['upload']], 'StrategicFramework': [replies['framework']], 'StrategicObjective': objectives,
         'GoalAnalysis': replies['goals']['analyses'], 'CoherenceIndex': [person['coherenceIndex']],
         'AnalysedGoal': person['goals'], 'GoalLink': [l for g in person['goals'] for l in g['links']],
         'CoachingSet': [replies['coaching']], 'CoachingGoal': replies['coaching']['goals'],

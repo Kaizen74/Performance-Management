@@ -12,7 +12,7 @@ interface UploadedEmployee {
   goalCount: number;
 }
 
-interface GoalsTableResponse {
+export interface GoalsTableResponse {
   success: boolean;
   fileName: string;
   employeeCount: number;
@@ -21,6 +21,8 @@ interface GoalsTableResponse {
   employees: UploadedEmployee[];
   /** True when earlier decisions were put into a saved check first */
   previousSaved: boolean;
+  /** What the app had to work out about whose goals are whose */
+  notes: string[];
 }
 
 export function GoalsTableUploader() {
@@ -202,6 +204,12 @@ export function GoalsTableUploader() {
                 </div>
               </div>
             </div>
+
+            {uploadResult.notes.length > 0 && (
+              <ul className="text-sm text-slate-800 bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 space-y-1" data-testid="upload-notes">
+                {uploadResult.notes.map((note) => <li key={note}><span aria-hidden="true">⚠ </span>{note}</li>)}
+              </ul>
+            )}
 
             {uploadResult.previousSaved && (
               <p className="text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">

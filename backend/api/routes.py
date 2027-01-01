@@ -187,6 +187,7 @@ def upload_goals_table(file: UploadFile = File(...), access: Access = Depends(ed
         "success": True,
         "fileName": file.filename,
         "previousSaved": kept,
+        "notes": data['notes'],
         "employeeCount": data['employeeCount'],
         "totalGoals": sum(emp.get('goalCount', 0) for emp in data['employees']),
         "columnMapping": describe_columns(data['columnMapping']),

@@ -115,7 +115,8 @@ to change.
 
 - **Use codes, not names,** such as E001, until your data protection team agrees otherwise.
 - **Fill in the Manager column** if you can. Team Reviews and manager access depend on it.
-- **Give each goal its own row,** and keep the wording as the person wrote it.
+- **Give each goal its own row,** and keep the wording as the person wrote it. If a name is written
+  only on a person's first row, the rows below count as theirs, and the upload page says so.
 - **Leave the other green columns blank at first.** The app fills in much of them for you
   later (see [Connect the goals](#connect-the-goals)).
 - **Fill in the Department column.** It gives you the picture of which teams serve which KPI.
@@ -484,6 +485,7 @@ tests/test_alignment_analyzer.py       results format, coverage, batches
 tests/test_recommendations.py          coaching questions and group summary
 tests/test_strategy_synthesizer.py     reading strategies, company or department
 tests/test_goals_table_processor.py    reading HR tables, seniority
+tests/test_untidy_sheets.py            merged cells, shared names, odd CSVs, damaged files
 tests/test_other_goal_sheets.py        goals sheets made for other tools
 tests/test_document_processor.py       PDF, Word, PowerPoint and Excel files
 tests/test_ordinary_files.py           strategies and goals laid out the way people write them

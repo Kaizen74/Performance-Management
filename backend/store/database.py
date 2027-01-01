@@ -169,6 +169,8 @@ class Database:
         name = ' '.join(str(name or '').split())[:80]
         if not name:
             raise ValueError('Give the workspace a name.')
+        if any(w['name'].casefold() == name.casefold() for w in self.workspaces()):
+            raise ValueError(f'There is already a workspace called "{name}". Choose another name.')
         key = uuid.uuid4().hex
         with self._write() as db:
             db.execute('INSERT INTO workspaces VALUES (?, ?)', (key, name))
