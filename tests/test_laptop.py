@@ -114,6 +114,28 @@ def test_a_second_double_click_opens_the_same_app(laptop):
     assert laptop.status('/health') == 200
 
 
+def test_double_clicks_at_the_same_moment_open_one_app(tmp_path):
+    """Two copies writing the same data would each save over the other's work."""
+    copies = [launch(tmp_path) for _ in range(3)]
+    try:
+        app = Laptop(tmp_path)
+        copies.append(app.program)
+        assert app.status('/health') == 200
+        deadline = time.time() + 20
+        while sum(c.poll() is None for c in copies) > 1 and time.time() < deadline:
+            time.sleep(0.1)
+        left = [c for c in copies if c.poll() is None]
+        assert len(left) == 1
+        for copy in copies:
+            if copy is not left[0]:
+                assert copy.returncode == 0 and 'already running' in copy.stdout.read()
+        assert (tmp_path / 'running.json').exists() and app.status('/health') == 200
+    finally:
+        for copy in copies:
+            copy.terminate()
+            copy.wait()
+
+
 def test_work_and_sign_in_survive_a_restart(tmp_path):
     app = Laptop(tmp_path)
     browser, _ = app.browser()

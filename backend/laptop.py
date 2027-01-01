@@ -22,10 +22,12 @@ import time
 import urllib.request
 import webbrowser
 from pathlib import Path
+from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 PORT = 8420
 ONE_MONTH = 24 * 30
+STARTING_SECONDS = 30
 
 # Windows can hold a wrong type for these, and the browser then refuses the page
 mimetypes.add_type('text/javascript', '.js')
@@ -83,15 +85,61 @@ def answers(port: int) -> bool:
         return False
 
 
-def free_port() -> int:
+def hold(port: int) -> Optional[socket.socket]:
+    """Hold a port so nothing else can take it, or None when something already has."""
+    listener = socket.socket()
+    try:
+        if os.name != 'nt':  # Windows frees a closed port at once; others do so only when asked
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', port))
+        listener.listen()
+        return listener
+    except OSError:
+        listener.close()
+        return None
+
+
+def take_port() -> socket.socket:
     for port in (*range(PORT, PORT + 10), 0):
-        with socket.socket() as probe:
-            try:
-                probe.bind(('127.0.0.1', port))
-                return probe.getsockname()[1]
-            except OSError:
-                continue
+        listener = hold(port)
+        if listener:
+            return listener
     raise OSError('No free port')
+
+
+def already_open(note: Path) -> Optional[dict]:
+    """
+    The copy of the app that is open on this data, or None.
+
+    A second double-click can come while the first copy is still starting. That copy
+    already holds its port, so it is given time to answer. If nothing holds the port,
+    the note was left by a sudden shutdown.
+    """
+    for _ in range(3):  # the note may be half written
+        try:
+            running = json.loads(note.read_text())
+            break
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            time.sleep(0.2)
+    else:
+        running = None
+    while running:
+        if answers(running['port']):
+            return running
+        unused = hold(running['port'])
+        if unused:
+            unused.close()
+            break
+        try:
+            if time.time() - note.stat().st_mtime > STARTING_SECONDS:
+                break  # some other program has the port now
+        except FileNotFoundError:
+            return None
+        time.sleep(0.3)
+    note.unlink(missing_ok=True)
+    return None
 
 
 def clear_leftovers() -> None:
@@ -106,20 +154,33 @@ def clear_leftovers() -> None:
 def main(folder: Path, browser: bool = True) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     note = folder / 'running.json'
-    try:
-        running = json.loads(note.read_text())
-    except (OSError, ValueError):
-        running = None
-    if running and answers(running['port']):
-        print('SGAA is already running. Opening it in your browser.')
-        if browser:
-            webbrowser.open(address(**running))
-        return 0
+    key = secrets.token_urlsafe(24)
+    while True:
+        running = already_open(note)
+        if running:
+            print('SGAA is already running. Opening it in your browser.')
+            if browser:
+                webbrowser.open(address(**running))
+            return 0
+        listener = take_port()
+        port = listener.getsockname()[1]
+        try:
+            with open(note, 'x') as file:  # only one copy can create it
+                file.write(json.dumps({'port': port, 'key': key}))
+            break
+        except FileExistsError:
+            listener.close()
 
+    try:
+        return serve(folder, key, listener, browser)
+    finally:
+        note.unlink(missing_ok=True)
+
+
+def serve(folder: Path, key: str, listener: socket.socket, browser: bool) -> int:
+    port = listener.getsockname()[1]
     clear_leftovers()
-    key, port = secrets.token_urlsafe(24), free_port()
     app = build(folder, key)
-    note.write_text(json.dumps({'port': port, 'key': key}))
 
     def announce():
         while not answers(port):
@@ -132,9 +193,9 @@ def main(folder: Path, browser: bool = True) -> int:
     threading.Thread(target=announce, daemon=True).start()
     import uvicorn
     try:
-        uvicorn.run(app, host='127.0.0.1', port=port, log_level='warning')
-    finally:
-        note.unlink(missing_ok=True)
+        uvicorn.Server(uvicorn.Config(app, log_level='warning')).run(sockets=[listener])
+    except KeyboardInterrupt:
+        pass
     return 0
 
 

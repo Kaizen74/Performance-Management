@@ -237,3 +237,14 @@ class TestResetEndpoint:
         resp = analyzed_client.post("/api/reset")
         assert resp.status_code == 200
         assert not any(getattr(workspace, name) for name in workspace.EMPTY)
+
+
+class TestWhoReadTheGoals:
+    def test_the_screen_names_the_reader_that_was_used(self, analyzed_client, workspace):
+        """Someone may have chosen another model since. The results still belong to the first one."""
+        assert analyzed_client.get("/api/workspace").json()["readBy"] == "the built-in checker"
+        for analysis in workspace.analyses.values():
+            analysis["scoring"] = {**analysis["scoring"], "method": "claude", "model": "claude-opus-5-6"}
+        assert analyzed_client.get("/api/workspace").json()["readBy"] == "Claude Opus 5.6"
+        workspace.analyses.clear()
+        assert analyzed_client.get("/api/workspace").json()["readBy"] is None
